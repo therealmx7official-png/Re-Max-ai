@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">REMAXai</string>
+    <string name="attribution">Made By Mx7 Devlopments inc.</string>
+    <string name="offline_banner">You are offline. Check your connection and try again.</string>
+    <string name="retry">Retry</string>
+</resources>

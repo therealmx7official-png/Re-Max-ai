@@ -1,0 +1,131 @@
+name: Build REMAXai Android APK
+
+on:
+  push:
+    branches: ["main", "master"]
+    paths:
+      - "android-remaxai/**"
+      - ".github/workflows/build-apk.yml"
+  pull_request:
+    branches: ["main", "master"]
+    paths:
+      - "android-remaxai/**"
+      - ".github/workflows/build-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-android:
+    name: Build Native Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    defaults:
+      run:
+        working-directory: android-remaxai
+
+    env:
+      GRADLE_VERSION: "8.10.2"
+      ANDROID_COMPILE_SDK: "35"
+      ANDROID_BUILD_TOOLS: "35.0.0"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install required Android SDK packages
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-${ANDROID_COMPILE_SDK}" \
+            "build-tools;${ANDROID_BUILD_TOOLS}"
+
+      - name: Set up Gradle & cache
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ env.GRADLE_VERSION }}
+          cache-read-only: false
+
+      - name: Ensure Gradle wrapper is available
+        run: |
+          if [ ! -f "./gradlew" ] || [ ! -f "./gradle/wrapper/gradle-wrapper.jar" ]; then
+            echo "Gradle wrapper files are missing; generating wrapper v${GRADLE_VERSION} for CI build."
+            gradle wrapper --gradle-version "${GRADLE_VERSION}" --distribution-type bin
+          fi
+          chmod +x ./gradlew
+          ./gradlew --version
+
+      - name: Build Debug APK
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Upload Debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: REMAXai-debug-apk
+          path: android-remaxai/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Check if release signing secrets are configured
+        id: check_signing
+        env:
+          KEYSTORE_B64: ${{ secrets.REMAXAI_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.REMAXAI_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.REMAXAI_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.REMAXAI_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+            echo "Release signing secrets detected. Signed release APK will be built."
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "Release signing secrets not set. Skipping signed release APK (debug APK was still built)."
+          fi
+
+      - name: Decode release keystore
+        if: steps.check_signing.outputs.configured == 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.REMAXAI_KEYSTORE_BASE64 }}
+          KEYSTORE_PATH: ${{ runner.temp }}/remaxai-release.jks
+        run: |
+          printf '%s' "$KEYSTORE_B64" | tr -d '\n\r ' | base64 --decode > "$KEYSTORE_PATH"
+
+      - name: Build Signed Release APK
+        if: steps.check_signing.outputs.configured == 'true'
+        env:
+          REMAXAI_STORE_FILE: ${{ runner.temp }}/remaxai-release.jks
+          REMAXAI_STORE_PASSWORD: ${{ secrets.REMAXAI_STORE_PASSWORD }}
+          REMAXAI_KEY_ALIAS: ${{ secrets.REMAXAI_KEY_ALIAS }}
+          REMAXAI_KEY_PASSWORD: ${{ secrets.REMAXAI_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Upload Signed Release APK artifact
+        if: steps.check_signing.outputs.configured == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: REMAXai-release-apk
+          path: android-remaxai/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Clean up decoded keystore
+        if: always()
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/remaxai-release.jks
+        run: rm -f "$KEYSTORE_PATH"
