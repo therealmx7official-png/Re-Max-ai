@@ -276,7 +276,8 @@ private fun CodeBlockCard(language: String, content: String) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                .background(com.mx7.remaxai.ui.theme.SurfaceDark)
+                .padding(start = 14.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -284,6 +285,7 @@ private fun CodeBlockCard(language: String, content: String) {
                 text = language,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
                 color = InkMuted
             )
             TextButton(onClick = {

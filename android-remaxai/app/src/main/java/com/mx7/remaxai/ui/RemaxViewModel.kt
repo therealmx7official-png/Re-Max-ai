@@ -26,6 +26,14 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.UUID
 
+enum class ConnectionState(val label: String) {
+    CHECKING("Checking server…"),
+    CONNECTED("Connected to REMAXai server"),
+    KEY_MISSING("Server missing GEMINI_API_KEY"),
+    UNREACHABLE("Server unreachable"),
+    OFFLINE("Device offline")
+}
+
 data class RemaxUiState(
     val conversations: List<ChatConversation> = emptyList(),
     val activeChatId: String? = null,
@@ -37,6 +45,7 @@ data class RemaxUiState(
     val streamingMessageId: String? = null,
     val isOffline: Boolean = false,
     val serverKeyMissing: Boolean = false,
+    val connectionState: ConnectionState = ConnectionState.CHECKING,
     val toastMessage: String? = null
 ) {
     val activeConversation: ChatConversation?
@@ -77,12 +86,12 @@ class RemaxViewModel(application: Application) : AndroidViewModel(application) {
                     activeChatId = loaded.activeChatId,
                     preferences = loaded.preferences,
                     webSearchDraft = loaded.preferences.defaultWebSearch,
-                    isOffline = offline
+                    isOffline = offline,
+                    connectionState = if (offline) ConnectionState.OFFLINE else ConnectionState.CHECKING
                 )
             }
             if (!offline) {
-                val configured = apiClient.checkHealth()
-                _uiState.update { it.copy(serverKeyMissing = !configured) }
+                testBackendConnection(showFeedback = false)
             }
         }
     }
@@ -101,8 +110,46 @@ class RemaxViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshConnectivity() {
+        testBackendConnection(showFeedback = false)
+    }
+
+    fun testBackendConnection(showFeedback: Boolean = true) {
         val offline = !NetworkUtils.isOnline(getApplication())
-        _uiState.update { it.copy(isOffline = offline) }
+        if (offline) {
+            _uiState.update {
+                it.copy(
+                    isOffline = true,
+                    connectionState = ConnectionState.OFFLINE,
+                    toastMessage = if (showFeedback) "No internet connection detected" else it.toastMessage
+                )
+            }
+            return
+        }
+        _uiState.update { it.copy(isOffline = false, connectionState = ConnectionState.CHECKING) }
+        viewModelScope.launch {
+            val status = apiClient.checkHealthDetailed()
+            _uiState.update {
+                it.copy(
+                    serverKeyMissing = status == "KEY_MISSING",
+                    connectionState = when (status) {
+                        "OK" -> ConnectionState.CONNECTED
+                        "KEY_MISSING" -> ConnectionState.KEY_MISSING
+                        else -> ConnectionState.UNREACHABLE
+                    },
+                    toastMessage = if (showFeedback) {
+                        when (status) {
+                            "OK" -> "Connected to REMAXai Gemini server"
+                            "KEY_MISSING" -> "Server is online, but GEMINI_API_KEY is missing"
+                            else -> "Could not reach REMAXai server"
+                        }
+                    } else it.toastMessage
+                )
+            }
+        }
+    }
+
+    fun showToast(message: String) {
+        _uiState.update { it.copy(toastMessage = message) }
     }
 
     fun consumeToast() {

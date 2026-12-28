@@ -69,20 +69,26 @@ class RemaxApiClient(
         activeCall = null
     }
 
-    suspend fun checkHealth(): Boolean = withContext(Dispatchers.IO) {
+    suspend fun checkHealth(): Boolean = checkHealthDetailed() != "KEY_MISSING"
+
+    suspend fun checkHealthDetailed(): String = withContext(Dispatchers.IO) {
         try {
             val request = Request.Builder()
                 .url("$baseUrl/api/health")
                 .get()
                 .build()
             client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext false
+                if (!response.isSuccessful) return@withContext "UNREACHABLE"
                 val body = response.body?.string().orEmpty()
                 val obj = json.parseToJsonElement(body).jsonObject
-                obj["geminiConfigured"]?.jsonPrimitive?.booleanOrNull == true
+                if (obj["geminiConfigured"]?.jsonPrimitive?.booleanOrNull == true) {
+                    "OK"
+                } else {
+                    "KEY_MISSING"
+                }
             }
         } catch (_: Exception) {
-            true // Avoid false warning banners when transiently offline
+            "UNREACHABLE"
         }
     }
 

@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Explore
@@ -82,6 +83,7 @@ fun RemaxDrawerContent(
 ) {
     var renameTarget by remember { mutableStateOf<ChatConversation?>(null) }
     var renameText by remember { mutableStateOf("") }
+    var deleteTarget by remember { mutableStateOf<ChatConversation?>(null) }
 
     ModalDrawerSheet(
         modifier = Modifier
@@ -142,6 +144,21 @@ fun RemaxDrawerContent(
                         tint = InkSubtle,
                         modifier = Modifier.size(18.dp)
                     )
+                },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(
+                            onClick = { onSearchChange("") },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Clear search",
+                                tint = InkSubtle,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
                 },
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
@@ -235,9 +252,17 @@ fun RemaxDrawerContent(
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(if (active) SurfaceDark else Color.Transparent)
                                 .clickable { onSelectChat(chat.id) }
-                                .padding(start = 10.dp, end = 2.dp, top = 8.dp, bottom = 8.dp),
+                                .padding(start = 6.dp, end = 2.dp, top = 8.dp, bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(3.dp)
+                                    .height(22.dp)
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .background(if (active) NeonGreen else Color.Transparent)
+                            )
+                            Spacer(modifier = Modifier.width(7.dp))
                             Icon(
                                 imageVector = Icons.Rounded.ChatBubbleOutline,
                                 contentDescription = null,
@@ -249,7 +274,7 @@ fun RemaxDrawerContent(
                                 Text(
                                     text = chat.title,
                                     fontSize = 13.5.sp,
-                                    fontWeight = FontWeight.Medium,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                                     color = if (active) InkLight else Color(0xFFBAC6BF),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -275,7 +300,7 @@ fun RemaxDrawerContent(
                                 )
                             }
                             IconButton(
-                                onClick = { onDeleteChat(chat.id) },
+                                onClick = { deleteTarget = chat },
                                 modifier = Modifier.size(34.dp)
                             ) {
                                 Icon(
@@ -391,6 +416,35 @@ fun RemaxDrawerContent(
             },
             dismissButton = {
                 TextButton(onClick = { renameTarget = null }) {
+                    Text("Cancel", color = InkMuted)
+                }
+            }
+        )
+    }
+
+    // Confirm delete dialog
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            containerColor = Charcoal,
+            titleContentColor = InkLight,
+            title = { Text("Delete chat?") },
+            text = {
+                Text(
+                    "\"${target.title}\" will be removed from this device.",
+                    color = InkMuted
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDeleteChat(target.id)
+                    deleteTarget = null
+                }) {
+                    Text("Delete", color = com.mx7.remaxai.ui.theme.ErrorText, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) {
                     Text("Cancel", color = InkMuted)
                 }
             }

@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -54,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mx7.remaxai.data.RemaxModel
 import com.mx7.remaxai.data.ResponseStyle
+import com.mx7.remaxai.ui.ConnectionState
 import com.mx7.remaxai.ui.RemaxUiState
 import com.mx7.remaxai.ui.theme.Charcoal
 import com.mx7.remaxai.ui.theme.ErrorBorder
@@ -74,6 +76,7 @@ fun SettingsScreen(
     onUpdateStyle: (ResponseStyle) -> Unit,
     onUpdateDefaultWebSearch: (Boolean) -> Unit,
     onSaveProfile: (String, String) -> Unit,
+    onTestConnection: () -> Unit,
     onGetExportJson: () -> String,
     onClearAllHistory: () -> Unit,
     onOpenSubscription: () -> Unit
@@ -122,15 +125,33 @@ fun SettingsScreen(
                         modifier = Modifier
                             .size(44.dp)
                             .clip(CircleShape)
-                            .background(NeonGreen.copy(alpha = 0.14f)),
+                            .background(NeonGreen.copy(alpha = 0.14f))
+                            .border(1.dp, NeonGreen.copy(alpha = 0.35f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Person,
-                            contentDescription = null,
-                            tint = NeonGreen,
-                            modifier = Modifier.size(22.dp)
-                        )
+                        val initials = remember(state.preferences.profile.displayName) {
+                            state.preferences.profile.displayName
+                                .trim()
+                                .split(Regex("\\s+"))
+                                .filter { it.isNotBlank() }
+                                .take(2)
+                                .joinToString("") { it.first().uppercase() }
+                        }
+                        if (initials.isNotEmpty()) {
+                            Text(
+                                text = initials,
+                                fontWeight = FontWeight.Bold,
+                                color = NeonGreenBright,
+                                fontSize = 15.sp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Person,
+                                contentDescription = null,
+                                tint = NeonGreen,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     }
                     Column {
                         Text("User Profile", style = MaterialTheme.typography.titleMedium)
@@ -307,6 +328,60 @@ fun SettingsScreen(
                         uncheckedBorderColor = HairlineStrong
                     )
                 )
+            }
+        }
+
+        // Live AI server connection check
+        item {
+            val dotColor = when (state.connectionState) {
+                ConnectionState.CONNECTED -> NeonGreen
+                ConnectionState.CHECKING -> InkMuted
+                else -> ErrorText
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Charcoal)
+                    .border(1.dp, Hairline, RoundedCornerShape(16.dp))
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(dotColor)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "AI Server Status",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = InkLight
+                    )
+                    Text(
+                        state.connectionState.label,
+                        fontSize = 12.sp,
+                        color = InkMuted
+                    )
+                }
+                OutlinedButton(
+                    onClick = onTestConnection,
+                    enabled = state.connectionState != ConnectionState.CHECKING,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = null,
+                        tint = InkLight,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Test", color = InkLight, fontSize = 12.sp)
+                }
             }
         }
 
