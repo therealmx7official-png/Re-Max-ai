@@ -3,14 +3,8 @@ name: Build REMAXai Android APK
 on:
   push:
     branches: ["main", "master"]
-    paths:
-      - "android-remaxai/**"
-      - ".github/workflows/build-apk.yml"
   pull_request:
     branches: ["main", "master"]
-    paths:
-      - "android-remaxai/**"
-      - ".github/workflows/build-apk.yml"
   workflow_dispatch:
 
 permissions:
