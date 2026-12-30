@@ -14,8 +14,9 @@ The workflow lives at **`.github/workflows/build-apk.yml`** and is named **`Buil
 - **Triggers manually** via **`workflow_dispatch`** (**Run workflow** button)
 - **Runs on** `ubuntu-latest` with **JDK 17 (Temurin)**, **Android SDK 35**, **Build Tools 35.0.0**, and **Gradle 8.10.2** caching
 - **Outputs:**
-  - **`REMAXai-debug-apk`** (always built — zero signing secrets needed)
+  - **`REMAXai-debug-apk`** (always built on success — zero signing secrets needed)
   - **`REMAXai-release-apk`** (built automatically when all four `REMAXAI_*` signing secrets are configured)
+  - **`REMAXai-build-error-log`** (contains sanitized **`build-error.log`** with Java/Gradle/Kotlin/Android SDK versions and full Gradle output — uploaded **even when the build fails**, plus a readable error summary right on the Actions run page)
 
 ### Where to find & download the APK
 1. Open your **private `REMAXai` repository** on GitHub.

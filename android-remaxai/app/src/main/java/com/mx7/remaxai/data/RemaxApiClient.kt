@@ -102,7 +102,26 @@ class RemaxApiClient(
         val payloadMessages = history
             .filter { it.error == null && it.content.isNotBlank() }
             .takeLast(30)
-            .map { ApiMessagePayload(role = it.role.apiValue, content = it.content.trim()) }
+            .map {
+                ApiMessagePayload(
+                    role = it.role.apiValue,
+                    content = it.content.trim().take(12_000)
+                )
+            }
+            .dropLastWhile { it.role != "user" }
+
+        if (payloadMessages.isEmpty()) {
+            onEvent(
+                StreamEvent.Error(
+                    ChatErrorInfo(
+                        code = "INVALID_REQUEST",
+                        message = "Please enter a message before sending.",
+                        retryable = false
+                    )
+                )
+            )
+            return@withContext
+        }
 
         val requestJson = json.encodeToString(
             ChatRequestPayload(

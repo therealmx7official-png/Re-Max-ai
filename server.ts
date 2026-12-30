@@ -118,9 +118,11 @@ async function startServer() {
     res.flushHeaders?.();
 
     let clientDisconnected = false;
+    let activeController: AbortController | null = null;
     res.on('close', () => {
       if (!res.writableEnded) {
         clientDisconnected = true;
+        activeController?.abort();
       }
     });
 
@@ -133,17 +135,23 @@ async function startServer() {
             content: [{ type: 'text' as const, text: msg.content }],
           }));
 
-    const timeoutMs = webSearch ? 22000 : 25000;
-    const maxAttempts = 2;
+    const timeoutMs = webSearch ? 20000 : 25000;
+    const maxAttempts = webSearch ? 1 : 2;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+      let timedOut = false;
+      const controller = new AbortController();
+      activeController = controller;
+
       try {
         const timeoutPromise = new Promise<never>((_, reject) => {
           timeoutHandle = setTimeout(() => {
+            timedOut = true;
+            controller.abort();
             reject(
               new Error(
                 webSearch
-                  ? 'Web search grounding timed out after 22 seconds'
+                  ? 'Web search grounding timed out after 20 seconds'
                   : 'AI request timed out after 25 seconds'
               )
             );
@@ -155,15 +163,20 @@ async function startServer() {
           input,
           system_instruction: systemInstruction,
           ...(requestedModel === 'gemini-helium'
-            ? { generation_config: { thinking_level: 'low' as const } }
+            ? { generation_config: { thinking_level: (webSearch ? 'minimal' : 'low') as 'minimal' | 'low' } }
             : {}),
           ...(webSearch ? { tools: [{ type: 'google_search' as const }] } : {}),
           stream: true as const,
           store: false,
         };
 
+        const requestOptions = {
+          maxRetries: webSearch ? 0 : 1,
+          signal: controller.signal,
+        };
+
         const stream = await Promise.race([
-          ai.interactions.create(createParams),
+          ai.interactions.create(createParams, requestOptions),
           timeoutPromise,
         ]);
 
@@ -172,7 +185,7 @@ async function startServer() {
 
         const consumeStream = (async () => {
           for await (const event of stream) {
-            if (clientDisconnected) {
+            if (clientDisconnected || timedOut) {
               break;
             }
             if (event.event_type === 'step.delta' && event.delta?.type === 'text' && event.delta.text) {
@@ -197,7 +210,7 @@ async function startServer() {
         await Promise.race([consumeStream, timeoutPromise]);
         if (timeoutHandle) clearTimeout(timeoutHandle);
 
-        if (!clientDisconnected) {
+        if (!clientDisconnected && !timedOut) {
           const sources = webSearch ? extractSourcesFromSteps(finalSteps, fullText) : [];
           const { searchStatus, searchMessage } = resolveSearchStatus(webSearch, sources);
 
@@ -213,6 +226,9 @@ async function startServer() {
         return;
       } catch (err) {
         if (timeoutHandle) clearTimeout(timeoutHandle);
+        if (clientDisconnected) {
+          return;
+        }
         const classified = classifyGeminiError(err, webSearch);
         const shouldRetry =
           attempt < maxAttempts && !webSearch && classified.code === 'NETWORK_ERROR';
@@ -220,12 +236,21 @@ async function startServer() {
           await sleep(450);
           continue;
         }
-        console.error(`[REMAXai] /api/chat error (${classified.code}):`, err instanceof Error ? err.message : err);
+        const logMsg = err instanceof Error ? err.message : String(err);
+        if (classified.code === 'RATE_LIMIT' || classified.code === 'SEARCH_UNAVAILABLE') {
+          console.warn(`[REMAXai] /api/chat (${classified.code}):`, logMsg);
+        } else {
+          console.error(`[REMAXai] /api/chat error (${classified.code}):`, logMsg);
+        }
         if (!clientDisconnected) {
           sendSseEvent(res, 'error', classified);
           res.end();
         }
         return;
+      } finally {
+        if (activeController === controller) {
+          activeController = null;
+        }
       }
     }
   });

@@ -258,7 +258,8 @@ export function ChatView({
                                   <span>Retry response</span>
                                 </button>
                               )}
-                              {msg.error.code === 'SEARCH_UNAVAILABLE' && (
+                              {(msg.error.code === 'SEARCH_UNAVAILABLE' ||
+                                (msg.webSearch && msg.error.code === 'RATE_LIMIT')) && (
                                 <button
                                   type="button"
                                   onClick={() => onRegenerate(msg.id, false)}

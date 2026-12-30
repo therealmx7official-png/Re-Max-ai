@@ -519,7 +519,13 @@ class RemaxViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             }
-            _uiState.update { it.copy(isGenerating = false, streamingMessageId = null) }
+            _uiState.update { curr ->
+                if (curr.streamingMessageId == assistantMessageId) {
+                    curr.copy(isGenerating = false, streamingMessageId = null)
+                } else {
+                    curr
+                }
+            }
             persist()
         }
     }

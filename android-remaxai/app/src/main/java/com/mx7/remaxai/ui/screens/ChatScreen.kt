@@ -140,7 +140,8 @@ private val TEXT_EXTENSIONS = setOf(
     "toml", "ini", "log", "sql", "gradle", "kts"
 )
 
-private const val MAX_ATTACHMENT_CHARS = 12_000
+private const val MAX_ATTACHMENT_CHARS = 10_000
+private const val MAX_ATTACHMENT_BYTES = 40_000
 
 private fun readAttachedTextFile(context: Context, uri: Uri): AttachedTextFile? {
     val resolver = context.contentResolver
@@ -163,10 +164,27 @@ private fun readAttachedTextFile(context: Context, uri: Uri): AttachedTextFile? 
         return null
     }
     return resolver.openInputStream(uri)?.use { stream ->
-        val bytes = stream.readBytes()
-        val decoded = bytes.toString(Charsets.UTF_8)
-        val truncated = decoded.length > MAX_ATTACHMENT_CHARS
-        val content = if (truncated) decoded.take(MAX_ATTACHMENT_CHARS) else decoded
+        val buffer = ByteArray(4096)
+        val out = java.io.ByteArrayOutputStream()
+        var total = 0
+        var hitByteLimit = false
+        while (total < MAX_ATTACHMENT_BYTES) {
+            val toRead = minOf(buffer.size, MAX_ATTACHMENT_BYTES - total)
+            val read = stream.read(buffer, 0, toRead)
+            if (read <= 0) break
+            out.write(buffer, 0, read)
+            total += read
+        }
+        if (total >= MAX_ATTACHMENT_BYTES && stream.read() != -1) {
+            hitByteLimit = true
+        }
+        val decoded = out.toString(Charsets.UTF_8.name())
+        val truncated = hitByteLimit || decoded.length > MAX_ATTACHMENT_CHARS
+        val content = if (decoded.length > MAX_ATTACHMENT_CHARS) {
+            decoded.take(MAX_ATTACHMENT_CHARS)
+        } else {
+            decoded
+        }
         if (content.isBlank()) null else AttachedTextFile(displayName, content, truncated)
     }
 }
@@ -211,7 +229,7 @@ fun ChatScreen(
                 if (parsed != null) {
                     attachedFile = parsed
                     if (parsed.truncated) {
-                        onShowMessage("Attached first 12,000 characters of ${parsed.name}")
+                        onShowMessage("Attached first 10,000 characters of ${parsed.name}")
                     }
                 } else {
                     onShowMessage("Attach a plain text, markdown, JSON, CSV, or code file.")
@@ -233,9 +251,10 @@ fun ChatScreen(
         val composed = if (file != null) {
             val header = "Attached file (${file.name}${if (file.truncated) ", truncated" else ""}):"
             val body = "```\n${file.content}\n```"
-            if (text.isNotEmpty()) "$text\n\n$header\n$body" else "Analyze this file.\n\n$header\n$body"
+            val joined = if (text.isNotEmpty()) "$text\n\n$header\n$body" else "Analyze this file.\n\n$header\n$body"
+            joined.take(12_000)
         } else {
-            text
+            text.take(12_000)
         }
         draft = ""
         attachedFile = null
@@ -831,7 +850,7 @@ private fun AssistantMessageRow(
                                     Text("Retry", color = ErrorText, fontSize = 12.sp)
                                 }
                             }
-                            if (message.error.code == "SEARCH_UNAVAILABLE") {
+                            if (message.error.code == "SEARCH_UNAVAILABLE" || (message.webSearch && message.error.code == "RATE_LIMIT")) {
                                 Button(
                                     onClick = { onRegenerate(false) },
                                     enabled = !isGenerating,

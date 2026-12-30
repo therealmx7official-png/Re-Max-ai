@@ -23,15 +23,30 @@ jobs:
     defaults:
       run:
         working-directory: android-remaxai
+        shell: bash
 
     env:
       GRADLE_VERSION: "8.10.2"
       ANDROID_COMPILE_SDK: "35"
       ANDROID_BUILD_TOOLS: "35.0.0"
+      ERROR_LOG: ${{ github.workspace }}/build-error.log
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Initialize diagnostic log
+        run: |
+          {
+            echo "=== REMAXai Android Cloud Build Diagnostic Log ==="
+            echo "Timestamp (UTC): $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+            echo "Repository: ${GITHUB_REPOSITORY}"
+            echo "Branch/Ref: ${GITHUB_REF}"
+            echo "Commit: ${GITHUB_SHA}"
+            echo "Run #: ${GITHUB_RUN_NUMBER} (Run ID: ${GITHUB_RUN_ID})"
+            echo "OS: $(uname -a)"
+            echo ""
+          } > "$ERROR_LOG"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -43,12 +58,20 @@ jobs:
         uses: android-actions/setup-android@v3
 
       - name: Install required Android SDK packages
+        id: sdk_install
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager --install \
-            "platform-tools" \
-            "platforms;android-${ANDROID_COMPILE_SDK}" \
-            "build-tools;${ANDROID_BUILD_TOOLS}"
+          set +e
+          echo "--- Installing Android SDK Packages ---" >> "$ERROR_LOG"
+          (
+            yes | sdkmanager --licenses > /dev/null || true
+            sdkmanager --install \
+              "platform-tools" \
+              "platforms;android-${ANDROID_COMPILE_SDK}" \
+              "build-tools;${ANDROID_BUILD_TOOLS}"
+          ) 2>&1 | tee -a "$ERROR_LOG"
+          SDK_EXIT=${PIPESTATUS[0]}
+          echo "exit_code=${SDK_EXIT}" >> "$GITHUB_OUTPUT"
+          exit "$SDK_EXIT"
 
       - name: Set up Gradle & cache
         uses: gradle/actions/setup-gradle@v4
@@ -57,16 +80,62 @@ jobs:
           cache-read-only: false
 
       - name: Ensure Gradle wrapper is available
+        id: wrapper_step
         run: |
-          if [ ! -f "./gradlew" ] || [ ! -f "./gradle/wrapper/gradle-wrapper.jar" ]; then
-            echo "Gradle wrapper files are missing; generating wrapper v${GRADLE_VERSION} for CI build."
-            gradle wrapper --gradle-version "${GRADLE_VERSION}" --distribution-type bin
-          fi
-          chmod +x ./gradlew
-          ./gradlew --version
+          set +e
+          echo "--- Gradle Wrapper Check ---" >> "$ERROR_LOG"
+          (
+            if [ ! -f "./gradlew" ] || [ ! -f "./gradle/wrapper/gradle-wrapper.jar" ]; then
+              echo "Gradle wrapper files are missing; generating wrapper v${GRADLE_VERSION} for CI build."
+              gradle wrapper --gradle-version "${GRADLE_VERSION}" --distribution-type bin
+            fi
+            chmod +x ./gradlew
+          ) 2>&1 | tee -a "$ERROR_LOG"
+          WRAP_EXIT=${PIPESTATUS[0]}
+          echo "exit_code=${WRAP_EXIT}" >> "$GITHUB_OUTPUT"
+          exit "$WRAP_EXIT"
+
+      - name: Record Java, Gradle, Kotlin & Android SDK versions
+        id: version_info
+        run: |
+          {
+            echo ""
+            echo "=== Toolchain Versions ==="
+            echo "--- Java ---"
+            java -version 2>&1 || true
+            echo "--- Gradle ---"
+            ./gradlew --version 2>&1 || gradle --version 2>&1 || true
+            echo "--- Project Versions (gradle/libs.versions.toml) ---"
+            grep -E '^(agp|kotlin|composeBom|coreKtx|activityCompose|okhttp|serializationJson|coroutines)[[:space:]]*=' gradle/libs.versions.toml 2>/dev/null || true
+            echo "--- Android SDK (configured) ---"
+            echo "compileSdk=${ANDROID_COMPILE_SDK}, buildTools=${ANDROID_BUILD_TOOLS}"
+            echo "--- Android SDK (installed) ---"
+            sdkmanager --list_installed 2>/dev/null | head -n 40 || true
+            echo ""
+          } >> "$ERROR_LOG"
+
+          JAVA_VER="$(java -version 2>&1 | head -n 1 | tr -d '\r')"
+          KOTLIN_VER="$(grep -E '^kotlin[[:space:]]*=' gradle/libs.versions.toml 2>/dev/null | cut -d'"' -f2 || echo 'unknown')"
+          AGP_VER="$(grep -E '^agp[[:space:]]*=' gradle/libs.versions.toml 2>/dev/null | cut -d'"' -f2 || echo 'unknown')"
+          GRADLE_VER="$(./gradlew --version 2>/dev/null | grep -E '^Gradle ' | head -n 1 || echo "Gradle ${GRADLE_VERSION}")"
+          {
+            echo "java=${JAVA_VER}"
+            echo "kotlin=${KOTLIN_VER}"
+            echo "agp=${AGP_VER}"
+            echo "gradle=${GRADLE_VER}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Build Debug APK
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+        id: build_debug
+        run: |
+          set +e
+          echo "=== Gradle assembleDebug Output ===" >> "$ERROR_LOG"
+          ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee -a "$ERROR_LOG"
+          BUILD_EXIT=${PIPESTATUS[0]}
+          echo "" >> "$ERROR_LOG"
+          echo "assembleDebug exit code: ${BUILD_EXIT}" >> "$ERROR_LOG"
+          echo "exit_code=${BUILD_EXIT}" >> "$GITHUB_OUTPUT"
+          exit "$BUILD_EXIT"
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
@@ -101,13 +170,22 @@ jobs:
           printf '%s' "$KEYSTORE_B64" | tr -d '\n\r ' | base64 --decode > "$KEYSTORE_PATH"
 
       - name: Build Signed Release APK
+        id: build_release
         if: steps.check_signing.outputs.configured == 'true'
         env:
           REMAXAI_STORE_FILE: ${{ runner.temp }}/remaxai-release.jks
           REMAXAI_STORE_PASSWORD: ${{ secrets.REMAXAI_STORE_PASSWORD }}
           REMAXAI_KEY_ALIAS: ${{ secrets.REMAXAI_KEY_ALIAS }}
           REMAXAI_KEY_PASSWORD: ${{ secrets.REMAXAI_KEY_PASSWORD }}
-        run: ./gradlew assembleRelease --no-daemon --stacktrace
+        run: |
+          set +e
+          echo "" >> "$ERROR_LOG"
+          echo "=== Gradle assembleRelease Output ===" >> "$ERROR_LOG"
+          ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee -a "$ERROR_LOG"
+          REL_EXIT=${PIPESTATUS[0]}
+          echo "assembleRelease exit code: ${REL_EXIT}" >> "$ERROR_LOG"
+          echo "exit_code=${REL_EXIT}" >> "$GITHUB_OUTPUT"
+          exit "$REL_EXIT"
 
       - name: Upload Signed Release APK artifact
         if: steps.check_signing.outputs.configured == 'true'
@@ -116,6 +194,99 @@ jobs:
           name: REMAXai-release-apk
           path: android-remaxai/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+          retention-days: 30
+
+      - name: Sanitize build-error.log (redact secrets)
+        if: always()
+        env:
+          SECRET_STORE_PASS: ${{ secrets.REMAXAI_STORE_PASSWORD }}
+          SECRET_KEY_PASS: ${{ secrets.REMAXAI_KEY_PASSWORD }}
+          SECRET_KEY_ALIAS: ${{ secrets.REMAXAI_KEY_ALIAS }}
+          SECRET_KEYSTORE_B64: ${{ secrets.REMAXAI_KEYSTORE_BASE64 }}
+          SECRET_GEMINI_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          touch "$ERROR_LOG"
+          python3 - <<'PY'
+          import os, re
+          path = os.environ["ERROR_LOG"]
+          data = open(path, encoding="utf-8", errors="replace").read()
+          for env_name in (
+              "SECRET_STORE_PASS",
+              "SECRET_KEY_PASS",
+              "SECRET_KEY_ALIAS",
+              "SECRET_KEYSTORE_B64",
+              "SECRET_GEMINI_KEY",
+          ):
+              val = os.environ.get(env_name, "")
+              if val and len(val) >= 3:
+                  data = data.replace(val, "[REDACTED]")
+          data = re.sub(r"AIza[0-9A-Za-z_\-]{20,}", "[REDACTED_API_KEY]", data)
+          data = re.sub(r"gh[pousr]_[0-9A-Za-z]{20,}", "[REDACTED_GH_TOKEN]", data)
+          data = re.sub(r"github_pat_[0-9A-Za-z_]{20,}", "[REDACTED_GH_TOKEN]", data)
+          open(path, "w", encoding="utf-8").write(data)
+          PY
+
+      - name: Publish job error summary
+        if: always()
+        env:
+          DEBUG_EXIT: ${{ steps.build_debug.outputs.exit_code }}
+          RELEASE_EXIT: ${{ steps.build_release.outputs.exit_code }}
+          SDK_EXIT: ${{ steps.sdk_install.outputs.exit_code }}
+          WRAP_EXIT: ${{ steps.wrapper_step.outputs.exit_code }}
+          JAVA_VER: ${{ steps.version_info.outputs.java }}
+          GRADLE_VER: ${{ steps.version_info.outputs.gradle }}
+          KOTLIN_VER: ${{ steps.version_info.outputs.kotlin }}
+          AGP_VER: ${{ steps.version_info.outputs.agp }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          {
+            echo "## REMAXai Android Build Report (Run #${GITHUB_RUN_NUMBER})"
+            echo ""
+            if [ "$JOB_STATUS" = "success" ]; then
+              echo "**Status:** Succeeded"
+            else
+              echo "**Status:** Failed (${JOB_STATUS})"
+            fi
+            echo ""
+            echo "### Toolchain Versions"
+            echo "| Tool | Version |"
+            echo "| --- | --- |"
+            echo "| Java | \`${JAVA_VER:-unknown}\` |"
+            echo "| Gradle | \`${GRADLE_VER:-Gradle ${GRADLE_VERSION}}\` |"
+            echo "| Kotlin | \`${KOTLIN_VER:-unknown}\` |"
+            echo "| Android Gradle Plugin | \`${AGP_VER:-unknown}\` |"
+            echo "| Android SDK / Build Tools | \`compileSdk ${ANDROID_COMPILE_SDK} / build-tools ${ANDROID_BUILD_TOOLS}\` |"
+            echo ""
+            echo "### Step Exit Codes"
+            echo "- Android SDK install: \`${SDK_EXIT:-skipped}\`"
+            echo "- Gradle wrapper check: \`${WRAP_EXIT:-skipped}\`"
+            echo "- Debug APK (\`assembleDebug\`): \`${DEBUG_EXIT:-skipped}\`"
+            echo "- Release APK (\`assembleRelease\`): \`${RELEASE_EXIT:-skipped}\`"
+            echo ""
+            if [ "$JOB_STATUS" != "success" ]; then
+              echo "### Key Error Lines from \`build-error.log\`"
+              echo '```text'
+              MATCHES="$(grep -nE '^(e:|FAILURE:|ERROR:|> Task .* FAILED|Execution failed|What went wrong|Caused by:|AAPT:|Could not resolve|Could not find|Unresolved reference|Incompatible|Unsupported|No such file|Permission denied|Exception)' "$ERROR_LOG" 2>/dev/null | tail -n 80 || true)"
+              if [ -n "$MATCHES" ]; then
+                echo "$MATCHES"
+              else
+                tail -n 60 "$ERROR_LOG" 2>/dev/null || echo "No output captured in build-error.log."
+              fi
+              echo '```'
+              echo ""
+              echo "Full redacted log uploaded as artifact **\`build-error.log\`** (artifact name: **\`REMAXai-build-error-log\`**)."
+            else
+              echo "Download your APK from **Artifacts → \`REMAXai-debug-apk\`** (and full log from **\`REMAXai-build-error-log\`**)."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload build-error.log artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: REMAXai-build-error-log
+          path: build-error.log
+          if-no-files-found: warn
           retention-days: 30
 
       - name: Clean up decoded keystore
