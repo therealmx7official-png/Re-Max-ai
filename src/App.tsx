@@ -2,16 +2,22 @@ import { Menu, Plus } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChatView } from './components/ChatView';
 import { ExploreView } from './components/ExploreView';
+import { ImageModal } from './components/ImageModal';
 import { RemaxLogo } from './components/RemaxLogo';
 import { SettingsView } from './components/SettingsView';
 import { Sidebar } from './components/Sidebar';
 import { SubscriptionView } from './components/SubscriptionView';
+import { VoicePanel } from './components/VoicePanel';
 import type {
   AppView,
   ChatConversation,
+  ChatImageData,
   ChatMessage,
+  IntelligenceMode,
   SearchStatus,
+  ServerCapabilities,
   UserPreferences,
+  VoiceLanguage,
   WebSource,
 } from './types';
 import {
@@ -41,7 +47,14 @@ function loadStoredPreferences(): UserPreferences {
     const raw = localStorage.getItem(STORAGE_KEYS.preferences);
     if (!raw) return DEFAULT_PREFERENCES;
     const parsed = JSON.parse(raw) as Partial<UserPreferences>;
-    return { ...DEFAULT_PREFERENCES, ...parsed };
+    return {
+      ...DEFAULT_PREFERENCES,
+      ...parsed,
+      mode: parsed.mode === 'think' || parsed.mode === 'research' || parsed.mode === 'quick'
+        ? parsed.mode
+        : DEFAULT_PREFERENCES.mode,
+      voiceLanguage: parsed.voiceLanguage === 'bn' ? 'bn' : 'en',
+    };
   } catch {
     return DEFAULT_PREFERENCES;
   }
@@ -66,9 +79,16 @@ export default function App() {
   const [webSearchDraft, setWebSearchDraft] = useState<boolean>(
     () => loadStoredPreferences().defaultWebSearch
   );
+  const [modeDraft, setModeDraft] = useState<IntelligenceMode>(
+    () => loadStoredPreferences().mode
+  );
   const [isGenerating, setIsGenerating] = useState(false);
   const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
-  const [apiKeyMissing, setApiKeyMissing] = useState(false);
+  const [capabilities, setCapabilities] = useState<ServerCapabilities | null>(null);
+  const [imageModalOpen, setImageModalOpen] = useState(false);
+  const [imageEditTarget, setImageEditTarget] = useState<ChatImageData | null>(null);
+  const [imageBusy, setImageBusy] = useState(false);
+  const [voiceOpen, setVoiceOpen] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
 
@@ -105,12 +125,12 @@ export default function App() {
     fetch('/api/health')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (mounted && data && data.geminiConfigured === false) {
-          setApiKeyMissing(true);
+        if (mounted && data?.capabilities) {
+          setCapabilities(data.capabilities as ServerCapabilities);
         }
       })
       .catch(() => {
-        // Ignore offline health probe failure on initial boot
+        // Ignore offline health probe failure on boot
       });
     return () => {
       mounted = false;
@@ -126,6 +146,10 @@ export default function App() {
     ? activeConversation.webSearchEnabled
     : webSearchDraft;
 
+  const activeMode: IntelligenceMode = activeConversation?.mode ?? modeDraft;
+
+  const apiKeyMissing = capabilities !== null && !capabilities.chat;
+
   const stopGeneration = useCallback(() => {
     if (abortRef.current) {
       abortRef.current.abort();
@@ -139,8 +163,9 @@ export default function App() {
     stopGeneration();
     setActiveChatId(null);
     setWebSearchDraft(preferences.defaultWebSearch);
+    setModeDraft(preferences.mode);
     setActiveView('chat');
-  }, [preferences.defaultWebSearch, stopGeneration]);
+  }, [preferences.defaultWebSearch, preferences.mode, stopGeneration]);
 
   const handleSelectChat = useCallback(
     (chatId: string) => {
@@ -180,6 +205,30 @@ export default function App() {
     }
   }, [activeChatId]);
 
+  const handleChangeMode = useCallback(
+    (nextMode: IntelligenceMode) => {
+      if (activeChatId) {
+        setConversations((prev) =>
+          prev.map((chat) =>
+            chat.id === activeChatId
+              ? {
+                  ...chat,
+                  mode: nextMode,
+                  webSearchEnabled: nextMode === 'research' ? true : chat.webSearchEnabled,
+                }
+              : chat
+          )
+        );
+      } else {
+        setModeDraft(nextMode);
+        if (nextMode === 'research') {
+          setWebSearchDraft(true);
+        }
+      }
+    },
+    [activeChatId]
+  );
+
   const patchAssistantMessage = useCallback(
     (chatId: string, messageId: string, updater: (msg: ChatMessage) => ChatMessage) => {
       setConversations((prev) =>
@@ -202,7 +251,8 @@ export default function App() {
       chatId: string,
       assistantMsgId: string,
       historyForApi: ChatMessage[],
-      useWebSearch: boolean
+      useWebSearch: boolean,
+      useMode: IntelligenceMode
     ) => {
       abortRef.current?.abort();
       const controller = new AbortController();
@@ -212,14 +262,15 @@ export default function App() {
       setStreamingMessageId(assistantMsgId);
 
       try {
-        const response = await fetch('/api/chat', {
+        const endpoint = useMode === 'research' ? '/api/research' : '/api/chat';
+        const response = await fetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             messages: buildApiPayloadMessages(historyForApi),
-            model: preferences.model,
+            mode: useMode,
             style: preferences.responseStyle,
-            webSearch: useWebSearch,
+            webSearch: useWebSearch || useMode === 'research',
           }),
           signal: controller.signal,
         });
@@ -231,9 +282,6 @@ export default function App() {
           } catch {
             // Non-JSON error body
           }
-          if (errPayload.code === 'MISSING_API_KEY') {
-            setApiKeyMissing(true);
-          }
           patchAssistantMessage(chatId, assistantMsgId, (msg) => ({
             ...msg,
             content: '',
@@ -241,7 +289,7 @@ export default function App() {
               code: errPayload.code || 'HTTP_ERROR',
               message:
                 errPayload.message ||
-                'Unable to reach the AI service right now. Please try again shortly.',
+                'Unable to reach REMAXai right now. Please try again shortly.',
               retryable: errPayload.retryable ?? response.status >= 500,
             },
           }));
@@ -281,7 +329,12 @@ export default function App() {
             return;
           }
 
-          if (eventType === 'delta' && typeof payload.text === 'string') {
+          if (eventType === 'status' && typeof payload.message === 'string') {
+            patchAssistantMessage(chatId, assistantMsgId, (msg) => ({
+              ...msg,
+              researchStatus: payload.message as string,
+            }));
+          } else if (eventType === 'delta' && typeof payload.text === 'string') {
             accumulated += payload.text;
             patchAssistantMessage(chatId, assistantMsgId, (msg) => ({
               ...msg,
@@ -297,7 +350,8 @@ export default function App() {
               ? (payload.sources as WebSource[])
               : [];
             const searchStatus =
-              (payload.searchStatus as SearchStatus) || (useWebSearch ? 'no_results' : 'off');
+              (payload.searchStatus as SearchStatus) ||
+              (useWebSearch || useMode === 'research' ? 'no_results' : 'off');
             const searchMessage =
               typeof payload.searchMessage === 'string' ? payload.searchMessage : undefined;
 
@@ -307,15 +361,15 @@ export default function App() {
               sources,
               searchStatus,
               searchMessage,
+              researchStatus: undefined,
               error: finalText
                 ? undefined
                 : {
                     code: 'EMPTY_RESPONSE',
-                    message: 'The model returned an empty response. Please try regenerating.',
+                    message: 'No response was returned. Please try regenerating.',
                     retryable: true,
                   },
             }));
-            setApiKeyMissing(false);
           } else if (eventType === 'error') {
             sawTerminalEvent = true;
             patchAssistantMessage(chatId, assistantMsgId, (msg) => ({
@@ -358,9 +412,7 @@ export default function App() {
           }));
         }
       } catch (err) {
-        if (controller.signal.aborted) {
-          return;
-        }
+        if (controller.signal.aborted) return;
         patchAssistantMessage(chatId, assistantMsgId, (msg) => ({
           ...msg,
           error: {
@@ -368,7 +420,7 @@ export default function App() {
             message:
               err instanceof Error && err.message
                 ? `Network error: ${err.message}`
-                : 'Unable to connect to the REMAXai server. Check your connection and retry.',
+                : 'Unable to connect to REMAXai. Check your connection and retry.',
             retryable: true,
           },
         }));
@@ -380,41 +432,46 @@ export default function App() {
         }
       }
     },
-    [patchAssistantMessage, preferences.model, preferences.responseStyle]
+    [patchAssistantMessage, preferences.responseStyle]
   );
 
   const handleSendMessage = useCallback(
-    (text: string, overrideWebSearch?: boolean) => {
+    (text: string, overrideWebSearch?: boolean, overrideMode?: IntelligenceMode) => {
       const cleaned = text.trim();
       if (!cleaned || isGenerating) return;
 
-      let targetChat = activeConversation;
+      const useMode = overrideMode ?? activeMode;
       const useWebSearch =
-        overrideWebSearch !== undefined ? overrideWebSearch : webSearchEnabled;
+        useMode === 'research'
+          ? true
+          : overrideWebSearch !== undefined
+            ? overrideWebSearch
+            : webSearchEnabled;
 
-      const userMsg = createMessage('user', cleaned);
+      const userMsg = createMessage('user', cleaned, { mode: useMode });
       const assistantMsg = createMessage('assistant', '', {
-        model: preferences.model,
+        mode: useMode,
         webSearch: useWebSearch,
         searchStatus: useWebSearch ? 'no_results' : 'off',
       });
 
-      if (!targetChat) {
-        targetChat = createConversation(useWebSearch);
-        targetChat.title = deriveChatTitle(cleaned);
-        targetChat.messages = [userMsg, assistantMsg];
-        const created = targetChat;
+      if (!activeConversation) {
+        const created = createConversation(useWebSearch, useMode);
+        created.title = deriveChatTitle(cleaned);
+        created.messages = [userMsg, assistantMsg];
         setConversations((prev) => [created, ...prev]);
         setActiveChatId(created.id);
         setActiveView('chat');
-        void streamCompletion(created.id, assistantMsg.id, [userMsg], useWebSearch);
+        void streamCompletion(created.id, assistantMsg.id, [userMsg], useWebSearch, useMode);
         return;
       }
 
-      const historyBeforeSend = [...targetChat.messages, userMsg];
+      const historyBeforeSend = [...activeConversation.messages, userMsg];
       const nextTitle =
-        targetChat.messages.length === 0 ? deriveChatTitle(cleaned) : targetChat.title;
-      const chatId = targetChat.id;
+        activeConversation.messages.length === 0
+          ? deriveChatTitle(cleaned)
+          : activeConversation.title;
+      const chatId = activeConversation.id;
 
       setConversations((prev) =>
         prev.map((chat) =>
@@ -422,6 +479,7 @@ export default function App() {
             ? {
                 ...chat,
                 title: nextTitle,
+                mode: useMode,
                 webSearchEnabled: useWebSearch,
                 updatedAt: Date.now(),
                 messages: [...chat.messages, userMsg, assistantMsg],
@@ -430,15 +488,9 @@ export default function App() {
         )
       );
       setActiveView('chat');
-      void streamCompletion(chatId, assistantMsg.id, historyBeforeSend, useWebSearch);
+      void streamCompletion(chatId, assistantMsg.id, historyBeforeSend, useWebSearch, useMode);
     },
-    [
-      activeConversation,
-      isGenerating,
-      preferences.model,
-      streamCompletion,
-      webSearchEnabled,
-    ]
+    [activeConversation, activeMode, isGenerating, streamCompletion, webSearchEnabled]
   );
 
   const handleRegenerate = useCallback(
@@ -448,16 +500,22 @@ export default function App() {
       if (idx <= 0) return;
 
       const historyBeforeAssistant = activeConversation.messages.slice(0, idx);
+      const useMode = activeConversation.mode ?? activeMode;
       const useWebSearch =
         overrideWebSearch !== undefined
           ? overrideWebSearch
-          : activeConversation.webSearchEnabled;
+          : useMode === 'research'
+            ? true
+            : activeConversation.webSearchEnabled;
+
+      const nextMode: IntelligenceMode =
+        overrideWebSearch === false && useMode === 'research' ? 'think' : useMode;
 
       if (overrideWebSearch !== undefined) {
         setConversations((prev) =>
           prev.map((chat) =>
             chat.id === activeConversation.id
-              ? { ...chat, webSearchEnabled: overrideWebSearch }
+              ? { ...chat, webSearchEnabled: overrideWebSearch, mode: nextMode }
               : chat
           )
         );
@@ -466,11 +524,12 @@ export default function App() {
       patchAssistantMessage(activeConversation.id, assistantMessageId, (msg) => ({
         ...msg,
         content: '',
-        model: preferences.model,
+        mode: nextMode,
         webSearch: useWebSearch,
         sources: [],
         searchStatus: useWebSearch ? 'no_results' : 'off',
         searchMessage: undefined,
+        researchStatus: undefined,
         error: undefined,
         createdAt: Date.now(),
       }));
@@ -479,26 +538,131 @@ export default function App() {
         activeConversation.id,
         assistantMessageId,
         historyBeforeAssistant,
-        useWebSearch
+        useWebSearch,
+        nextMode
       );
     },
-    [
-      activeConversation,
-      isGenerating,
-      patchAssistantMessage,
-      preferences.model,
-      streamCompletion,
-    ]
+    [activeConversation, activeMode, isGenerating, patchAssistantMessage, streamCompletion]
+  );
+
+  const appendImageExchange = useCallback(
+    (prompt: string, image: ChatImageData, sourceImage?: ChatImageData) => {
+      const userMsg = createMessage('user', prompt, { image: sourceImage });
+      const assistantMsg = createMessage(
+        'assistant',
+        image.edited ? `Edited image: ${prompt}` : `Generated image: ${prompt}`,
+        { image, mode: 'quick' }
+      );
+
+      if (!activeConversation) {
+        const created = createConversation(false, 'quick');
+        created.title = deriveChatTitle(prompt);
+        created.messages = [userMsg, assistantMsg];
+        setConversations((prev) => [created, ...prev]);
+        setActiveChatId(created.id);
+      } else {
+        const chatId = activeConversation.id;
+        setConversations((prev) =>
+          prev.map((chat) =>
+            chat.id === chatId
+              ? {
+                  ...chat,
+                  updatedAt: Date.now(),
+                  messages: [...chat.messages, userMsg, assistantMsg],
+                }
+              : chat
+          )
+        );
+      }
+      setActiveView('chat');
+    },
+    [activeConversation]
+  );
+
+  const handleGenerateImage = useCallback(
+    async (prompt: string, size: string): Promise<string | null> => {
+      setImageBusy(true);
+      try {
+        const res = await fetch('/api/images/generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prompt, size }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          dataUrl?: string;
+          mimeType?: string;
+          message?: string;
+        };
+        if (!res.ok || !data.dataUrl) {
+          return data.message || 'Image generation failed. Please try again.';
+        }
+        appendImageExchange(prompt, {
+          dataUrl: data.dataUrl,
+          mimeType: data.mimeType || 'image/png',
+          prompt,
+          edited: false,
+        });
+        return null;
+      } catch {
+        return 'Network error while generating image.';
+      } finally {
+        setImageBusy(false);
+      }
+    },
+    [appendImageExchange]
+  );
+
+  const handleEditImage = useCallback(
+    async (
+      prompt: string,
+      imageDataUrl: string,
+      mimeType: string,
+      size: string
+    ): Promise<string | null> => {
+      setImageBusy(true);
+      try {
+        const res = await fetch('/api/images/edit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prompt, imageDataUrl, mimeType, size }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          dataUrl?: string;
+          mimeType?: string;
+          message?: string;
+        };
+        if (!res.ok || !data.dataUrl) {
+          return data.message || 'Image editing failed. Please try again.';
+        }
+        appendImageExchange(
+          prompt,
+          {
+            dataUrl: data.dataUrl,
+            mimeType: data.mimeType || 'image/png',
+            prompt,
+            edited: true,
+          },
+          { dataUrl: imageDataUrl, mimeType, prompt: 'Original image' }
+        );
+        return null;
+      } catch {
+        return 'Network error while editing image.';
+      } finally {
+        setImageBusy(false);
+      }
+    },
+    [appendImageExchange]
   );
 
   const handleSelectExplorePrompt = useCallback(
     (prompt: string, recommendedSearch: boolean) => {
       stopGeneration();
-      const newChat = createConversation(recommendedSearch);
+      const useMode: IntelligenceMode = recommendedSearch ? 'research' : 'think';
+      const newChat = createConversation(recommendedSearch, useMode);
       newChat.title = deriveChatTitle(prompt);
-      const userMsg = createMessage('user', prompt);
+      const userMsg = createMessage('user', prompt, { mode: useMode });
       const assistantMsg = createMessage('assistant', '', {
-        model: preferences.model,
+        mode: useMode,
         webSearch: recommendedSearch,
         searchStatus: recommendedSearch ? 'no_results' : 'off',
       });
@@ -507,17 +671,23 @@ export default function App() {
       setConversations((prev) => [newChat, ...prev]);
       setActiveChatId(newChat.id);
       setActiveView('chat');
-      void streamCompletion(newChat.id, assistantMsg.id, [userMsg], recommendedSearch);
+      void streamCompletion(newChat.id, assistantMsg.id, [userMsg], recommendedSearch, useMode);
     },
-    [preferences.model, stopGeneration, streamCompletion]
+    [stopGeneration, streamCompletion]
   );
 
-  const handleUpdatePreferences = useCallback((patch: Partial<UserPreferences>) => {
-    setPreferences((prev) => ({ ...prev, ...patch }));
-    if (patch.defaultWebSearch !== undefined && !activeChatId) {
-      setWebSearchDraft(patch.defaultWebSearch);
-    }
-  }, [activeChatId]);
+  const handleUpdatePreferences = useCallback(
+    (patch: Partial<UserPreferences>) => {
+      setPreferences((prev) => ({ ...prev, ...patch }));
+      if (patch.defaultWebSearch !== undefined && !activeChatId) {
+        setWebSearchDraft(patch.defaultWebSearch);
+      }
+      if (patch.mode !== undefined && !activeChatId) {
+        setModeDraft(patch.mode);
+      }
+    },
+    [activeChatId]
+  );
 
   const handleClearAllHistory = useCallback(() => {
     stopGeneration();
@@ -550,7 +720,6 @@ export default function App() {
       />
 
       <div className="flex min-w-0 flex-1 flex-col h-full">
-        {/* Compact mobile top bar (hidden on desktop) */}
         <header className="flex h-14 shrink-0 items-center justify-between border-b border-white/8 bg-[#0D100F]/95 px-3 backdrop-blur-md lg:hidden">
           <button
             type="button"
@@ -583,7 +752,6 @@ export default function App() {
           </button>
         </header>
 
-        {/* Desktop subtle context bar for active chat */}
         {activeView === 'chat' && activeConversation && (
           <div className="hidden h-14 shrink-0 items-center justify-between border-b border-white/6 bg-[#0A0C0B]/85 px-6 backdrop-blur-md lg:flex">
             <h2 className="truncate font-display text-[15px] font-semibold text-[#E9F0EC] max-w-xl">
@@ -599,12 +767,19 @@ export default function App() {
           {activeView === 'chat' && (
             <ChatView
               conversation={activeConversation}
-              model={preferences.model}
+              mode={activeMode}
               webSearchEnabled={webSearchEnabled}
               isGenerating={isGenerating}
               streamingMessageId={streamingMessageId}
               apiKeyMissing={apiKeyMissing}
+              researchAvailable={capabilities?.research ?? true}
+              onChangeMode={handleChangeMode}
               onToggleWebSearch={handleToggleWebSearch}
+              onOpenImageStudio={(target) => {
+                setImageEditTarget(target ?? null);
+                setImageModalOpen(true);
+              }}
+              onOpenVoice={() => setVoiceOpen(true)}
               onSendMessage={handleSendMessage}
               onStopGeneration={stopGeneration}
               onRegenerate={handleRegenerate}
@@ -617,6 +792,7 @@ export default function App() {
             <SettingsView
               preferences={preferences}
               conversations={conversations}
+              capabilities={capabilities}
               onUpdatePreferences={handleUpdatePreferences}
               onClearAllHistory={handleClearAllHistory}
               onOpenSubscription={() => setActiveView('subscription')}
@@ -631,6 +807,26 @@ export default function App() {
           )}
         </main>
       </div>
+
+      <ImageModal
+        open={imageModalOpen}
+        initialEditImage={imageEditTarget}
+        imagesAvailable={capabilities?.imageGeneration ?? false}
+        isBusy={imageBusy}
+        onClose={() => setImageModalOpen(false)}
+        onGenerate={handleGenerateImage}
+        onEdit={handleEditImage}
+      />
+
+      <VoicePanel
+        open={voiceOpen}
+        language={preferences.voiceLanguage}
+        voiceAvailable={capabilities?.voiceRealtime ?? false}
+        onChangeLanguage={(lang: VoiceLanguage) =>
+          handleUpdatePreferences({ voiceLanguage: lang })
+        }
+        onClose={() => setVoiceOpen(false)}
+      />
     </div>
   );
 }

@@ -1,35 +1,23 @@
 import { Check, Download, Globe, Info, Trash2 } from 'lucide-react';
 import { useState } from 'react';
-import type { AllowedModel, ChatConversation, ResponseStyle, UserPreferences } from '../types';
-import { exportConversationsToJson } from '../utils/chatLogic';
+import type {
+  ChatConversation,
+  IntelligenceMode,
+  ResponseStyle,
+  ServerCapabilities,
+  UserPreferences,
+  VoiceLanguage,
+} from '../types';
+import { INTELLIGENCE_MODES, exportConversationsToJson } from '../utils/chatLogic';
 
 interface SettingsViewProps {
   preferences: UserPreferences;
   conversations: ChatConversation[];
+  capabilities: ServerCapabilities | null;
   onUpdatePreferences: (patch: Partial<UserPreferences>) => void;
   onClearAllHistory: () => void;
   onOpenSubscription: () => void;
 }
-
-const MODEL_OPTIONS: Array<{
-  id: AllowedModel;
-  name: string;
-  tier: string;
-  description: string;
-}> = [
-  {
-    id: 'gemini-3.5-flash-lite',
-    name: 'Gemini 3.5 Flash Lite',
-    tier: 'Recommended · Fast free-tier',
-    description: 'Fast streaming responses, multi-turn context, and lower resource usage for everyday chat.',
-  },
-  {
-    id: 'gemini-helium',
-    name: 'Gemini Helium',
-    tier: 'Free-tier reasoning',
-    description: 'Deeper reasoning model for complex analysis; responses may take longer than Lite.',
-  },
-];
 
 const STYLE_OPTIONS: Array<{
   id: ResponseStyle;
@@ -45,6 +33,7 @@ const STYLE_OPTIONS: Array<{
 export function SettingsView({
   preferences,
   conversations,
+  capabilities,
   onUpdatePreferences,
   onClearAllHistory,
   onOpenSubscription,
@@ -75,28 +64,28 @@ export function SettingsView({
             Settings
           </h1>
           <p className="mt-2 text-[15px] text-[#9AA7A0]">
-            Customize your REMAXai defaults, response style, and local conversation data.
+            Customize your default intelligence mode, voice language, response style, and local chat history.
           </p>
         </div>
 
-        {/* Model Selection */}
+        {/* Intelligence Mode Selection */}
         <section className="space-y-3 border-t border-white/8 pt-6">
           <div>
             <h2 className="font-display text-lg font-semibold text-[#F1F5F3]">
-              Default Model
+              Default Intelligence Mode
             </h2>
             <p className="mt-1 text-sm text-[#9AA7A0]">
-              Both options run through our server-side Gemini integration using free-tier eligible models.
+              You can switch modes anytime directly above the chat composer.
             </p>
           </div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {MODEL_OPTIONS.map((option) => {
-              const selected = preferences.model === option.id;
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {INTELLIGENCE_MODES.map((m) => {
+              const selected = preferences.mode === m.id;
               return (
                 <button
-                  key={option.id}
+                  key={m.id}
                   type="button"
-                  onClick={() => onUpdatePreferences({ model: option.id })}
+                  onClick={() => onUpdatePreferences({ mode: m.id as IntelligenceMode })}
                   aria-pressed={selected}
                   className={`flex flex-col rounded-2xl border p-4 text-left transition-colors cursor-pointer ${
                     selected
@@ -106,14 +95,49 @@ export function SettingsView({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-display text-[15px] font-semibold text-[#F1F5F3]">
-                      {option.name}
+                      {m.label}
                     </span>
                     {selected && <Check className="h-4 w-4 text-[#22E56B]" />}
                   </div>
-                  <span className="mt-1 text-xs text-[#7F8D86]">{option.tier}</span>
                   <p className="mt-2 text-xs leading-relaxed text-[#9AA7A0]">
-                    {option.description}
+                    {m.description}
                   </p>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Voice Language */}
+        <section className="space-y-3 border-t border-white/8 pt-6">
+          <div>
+            <h2 className="font-display text-lg font-semibold text-[#F1F5F3]">
+              Voice Language
+            </h2>
+            <p className="mt-1 text-sm text-[#9AA7A0]">
+              Default spoken language for live voice conversations.
+            </p>
+          </div>
+          <div className="grid grid-cols-2 gap-3 max-w-md">
+            {([
+              { id: 'en', label: 'English' },
+              { id: 'bn', label: 'বাংলা (Bangla)' },
+            ] as Array<{ id: VoiceLanguage; label: string }>).map((lang) => {
+              const selected = preferences.voiceLanguage === lang.id;
+              return (
+                <button
+                  key={lang.id}
+                  type="button"
+                  onClick={() => onUpdatePreferences({ voiceLanguage: lang.id })}
+                  aria-pressed={selected}
+                  className={`flex items-center justify-between rounded-xl border px-4 py-3 text-sm font-medium transition-colors cursor-pointer ${
+                    selected
+                      ? 'border-[#22E56B]/60 bg-[#22E56B]/8 text-[#F1F5F3]'
+                      : 'border-white/8 bg-[#121614] text-[#9AA7A0] hover:border-white/16'
+                  }`}
+                >
+                  <span>{lang.label}</span>
+                  {selected && <Check className="h-4 w-4 text-[#22E56B]" />}
                 </button>
               );
             })}
@@ -127,7 +151,7 @@ export function SettingsView({
               Response Style
             </h2>
             <p className="mt-1 text-sm text-[#9AA7A0]">
-              Adjust how REMAXai structures answers across new and existing chats.
+              Adjust how REMAXai structures written answers across conversations.
             </p>
           </div>
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -170,7 +194,7 @@ export function SettingsView({
                   Enable Web Search by default for new chats
                 </h2>
                 <p className="mt-1 text-xs leading-relaxed text-[#9AA7A0]">
-                  You can always toggle Web Search per conversation directly inside the message composer.
+                  Deep Research always runs multi-source web verification when explicitly selected.
                 </p>
               </div>
             </div>
@@ -199,20 +223,38 @@ export function SettingsView({
           </div>
         </section>
 
-        {/* Free-first notice */}
+        {/* Capabilities & Cost Control */}
         <section className="border-t border-white/8 pt-6">
           <div className="rounded-2xl border border-white/10 bg-[#121614] p-5 space-y-3">
             <div className="flex items-center gap-2 text-[#F1F5F3]">
               <Info className="h-4 w-4 text-[#22E56B]" />
               <h2 className="font-display text-[15px] font-semibold">
-                Free-First Service &amp; Key Management
+                Feature Availability &amp; Free-First Limits
               </h2>
             </div>
+            {capabilities && (
+              <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-3">
+                {[
+                  { label: 'Quick & Think Chat', ok: capabilities.chat },
+                  { label: 'Deep Research', ok: capabilities.research },
+                  { label: 'Image Generation', ok: capabilities.imageGeneration },
+                  { label: 'Image Editing', ok: capabilities.imageEdit },
+                  { label: 'Realtime Voice', ok: capabilities.voiceRealtime },
+                ].map((item) => (
+                  <div
+                    key={item.label}
+                    className="rounded-lg border border-white/8 bg-[#0C0F0E] px-3 py-2"
+                  >
+                    <div className="font-medium text-[#E8EEEC]">{item.label}</div>
+                    <div className={item.ok ? 'text-[#49F287]' : 'text-amber-300'}>
+                      {item.ok ? 'Ready' : 'Needs OPENAI_API_KEY'}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
             <p className="text-xs leading-relaxed text-[#9AA7A0]">
-              REMAXai stores API credentials exclusively on the server—keys are never sent to your browser. Conversations stay in your browser&apos;s local storage so no paid cloud database is required.
-            </p>
-            <p className="text-xs leading-relaxed text-[#9AA7A0]">
-              Free-tier usage is subject to Gemini API rate limits and is not unlimited. Live web search grounding may return fewer citations or require a billing-enabled API key at higher volumes.
+              All permanent API credentials remain exclusively on the backend server—never stored in your browser or Android APK. Rate limits protect usage from accidental spikes; paid billing is never activated automatically.
             </p>
             <button
               type="button"

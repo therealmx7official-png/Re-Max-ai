@@ -3,26 +3,44 @@ import {
   ArrowUp,
   Check,
   Copy,
+  Download,
   ExternalLink,
   Globe,
+  ImagePlus,
+  Mic,
+  Pencil,
   RefreshCw,
   Square,
 } from 'lucide-react';
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react';
-import type { AllowedModel, ChatConversation, ChatMessage } from '../types';
-import { QUICK_STARTERS, isValidExternalUrl } from '../utils/chatLogic';
+import type {
+  ChatConversation,
+  ChatImageData,
+  ChatMessage,
+  IntelligenceMode,
+} from '../types';
+import {
+  INTELLIGENCE_MODES,
+  QUICK_STARTERS,
+  getModeLabel,
+  isValidExternalUrl,
+} from '../utils/chatLogic';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { RemaxLogo } from './RemaxLogo';
 
 interface ChatViewProps {
   conversation: ChatConversation | null;
-  model: AllowedModel;
+  mode: IntelligenceMode;
   webSearchEnabled: boolean;
   isGenerating: boolean;
   streamingMessageId: string | null;
   apiKeyMissing: boolean;
+  researchAvailable: boolean;
+  onChangeMode: (mode: IntelligenceMode) => void;
   onToggleWebSearch: () => void;
-  onSendMessage: (text: string, overrideWebSearch?: boolean) => void;
+  onOpenImageStudio: (editTarget?: ChatImageData | null) => void;
+  onOpenVoice: () => void;
+  onSendMessage: (text: string, overrideWebSearch?: boolean, overrideMode?: IntelligenceMode) => void;
   onStopGeneration: () => void;
   onRegenerate: (assistantMessageId: string, overrideWebSearch?: boolean) => void;
 }
@@ -49,9 +67,7 @@ function MessageSources({ message }: { message: ChatMessage }) {
         />
         <span>
           {message.searchMessage ||
-            (sources.length > 0
-              ? `Sources (${sources.length})`
-              : 'Web search enabled')}
+            (sources.length > 0 ? `Sources (${sources.length})` : 'Web search enabled')}
         </span>
       </div>
 
@@ -91,12 +107,16 @@ function MessageSources({ message }: { message: ChatMessage }) {
 
 export function ChatView({
   conversation,
-  model,
+  mode,
   webSearchEnabled,
   isGenerating,
   streamingMessageId,
   apiKeyMissing,
+  researchAvailable,
+  onChangeMode,
   onToggleWebSearch,
+  onOpenImageStudio,
+  onOpenVoice,
   onSendMessage,
   onStopGeneration,
   onRegenerate,
@@ -144,6 +164,15 @@ export function ChatView({
     }
   };
 
+  const handleDownloadImage = (image: ChatImageData) => {
+    const a = document.createElement('a');
+    a.href = image.dataUrl;
+    a.download = `remaxai-image-${Date.now()}.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
+
   const lastAssistantId = [...messages].reverse().find((m) => m.role === 'assistant')?.id;
 
   return (
@@ -156,20 +185,22 @@ export function ChatView({
               <RemaxLogo size="lg" markOnly />
             </div>
             <h1 className="text-center font-display text-3xl font-bold tracking-tight text-[#F5F9F7] sm:text-4xl">
-              What should we solve today?
+              How can I help today?
             </h1>
             <p className="mt-3 max-w-xl text-center text-[15px] leading-relaxed text-[#9AA7A0]">
-              REMAXai pairs Gemini responses with optional live web research, multi-turn context, and local chat history.
+              REMAXai — your AI assistant for fast answers, careful thinking, cited deep research, images, and live voice.
             </p>
 
-            {apiKeyMissing && (
+            {(apiKeyMissing || (mode === 'research' && !researchAvailable)) && (
               <div
                 role="alert"
                 className="mt-6 flex w-full max-w-xl items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-left text-xs leading-relaxed text-amber-200"
               >
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
                 <span>
-                  Live AI responses require <span className="font-mono">GEMINI_API_KEY</span> to be set on the server (in Settings &gt; Secrets). Sending a message will explain how to connect it.
+                  {mode === 'research' && !researchAvailable
+                    ? 'Deep Research requires OPENAI_API_KEY to be configured in Settings > Secrets on the server. Switch to Quick or Think for standard chat.'
+                    : 'Server AI credentials are not configured yet. Add OPENAI_API_KEY in Settings > Secrets to enable full REMAXai capabilities.'}
                 </span>
               </div>
             )}
@@ -179,7 +210,7 @@ export function ChatView({
                 <button
                   key={starter.title}
                   type="button"
-                  onClick={() => onSendMessage(starter.prompt, starter.webSearch)}
+                  onClick={() => onSendMessage(starter.prompt, starter.webSearch, starter.mode)}
                   disabled={isGenerating}
                   className="group flex flex-col justify-between rounded-2xl border border-white/8 bg-[#121614] p-4 text-left transition-all hover:border-[#22E56B]/40 hover:bg-[#171D1A] cursor-pointer disabled:opacity-50"
                 >
@@ -188,9 +219,9 @@ export function ChatView({
                       <span className="font-display text-[14.5px] font-semibold text-[#F1F5F3] group-hover:text-[#49F287]">
                         {starter.title}
                       </span>
-                      {starter.webSearch && (
-                        <Globe className="h-3.5 w-3.5 shrink-0 text-[#22E56B]" aria-label="Uses web search" />
-                      )}
+                      <span className="text-[11px] font-medium text-[#7F8D86]">
+                        {getModeLabel(starter.mode)}
+                      </span>
                     </div>
                     <p className="mt-1.5 text-xs leading-relaxed text-[#8D9B93]">
                       {starter.prompt}
@@ -205,13 +236,20 @@ export function ChatView({
             {messages.map((msg) => {
               const isUser = msg.role === 'user';
               const isStreaming = isGenerating && msg.id === streamingMessageId;
-              const isWaitingFirstToken = isStreaming && !msg.content && !msg.error;
+              const isWaitingFirstToken = isStreaming && !msg.content && !msg.error && !msg.image;
 
               if (isUser) {
                 return (
                   <div key={msg.id} className="flex justify-end animate-fade-up">
-                    <div className="max-w-[85%] sm:max-w-[78%] rounded-2xl rounded-br-md border border-white/8 bg-[#18201C] px-4 py-3 text-[15px] leading-relaxed text-[#F1F5F3] whitespace-pre-wrap break-words">
-                      {msg.content}
+                    <div className="max-w-[85%] sm:max-w-[78%] space-y-2 rounded-2xl rounded-br-md border border-white/8 bg-[#18201C] px-4 py-3 text-[15px] leading-relaxed text-[#F1F5F3] whitespace-pre-wrap break-words">
+                      {msg.image && (
+                        <img
+                          src={msg.image.dataUrl}
+                          alt="Uploaded reference"
+                          className="max-h-56 rounded-xl border border-white/10 object-contain"
+                        />
+                      )}
+                      {msg.content && <div>{msg.content}</div>}
                     </div>
                   </div>
                 );
@@ -226,10 +264,8 @@ export function ChatView({
                     <div className="mb-1 flex items-center gap-2 text-xs text-[#7F8D86]">
                       <span className="font-display font-semibold text-[#E8EEEC]">REMAXai</span>
                       <span aria-hidden="true">·</span>
-                      <span className="font-mono text-[11px]">
-                        {msg.model === 'gemini-3.5-flash-lite' ? 'Lite' : 'Helium'}
-                      </span>
-                      {msg.webSearch && (
+                      <span className="text-[11px]">{getModeLabel(msg.mode)}</span>
+                      {msg.webSearch && msg.mode !== 'research' && (
                         <>
                           <span aria-hidden="true">·</span>
                           <span className="text-[#49F287]">Web</span>
@@ -284,12 +320,49 @@ export function ChatView({
                           <span className="typing-dot h-1.5 w-1.5 rounded-full bg-[#22E56B]" />
                         </span>
                         <span>
-                          {msg.webSearch ? 'Searching the web & thinking…' : 'Thinking…'}
+                          {msg.researchStatus ||
+                            (msg.mode === 'research'
+                              ? 'Planning research report…'
+                              : msg.mode === 'think'
+                                ? 'Analyzing carefully…'
+                                : msg.webSearch
+                                  ? 'Searching the web…'
+                                  : 'Thinking…')}
                         </span>
                       </div>
                     ) : (
                       <>
-                        <MarkdownRenderer content={msg.content} />
+                        {msg.image && (
+                          <div className="mb-3 overflow-hidden rounded-2xl border border-white/10 bg-[#101412] max-w-md">
+                            <img
+                              src={msg.image.dataUrl}
+                              alt={msg.image.prompt}
+                              className="w-full object-contain"
+                            />
+                            <div className="flex items-center justify-between gap-2 border-t border-white/8 px-3 py-2 text-xs text-[#9AA7A0]">
+                              <span className="truncate">{msg.image.edited ? 'Edited image' : 'Generated image'}</span>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenImageStudio(msg.image)}
+                                  className="inline-flex h-7 items-center gap-1 rounded-lg border border-white/10 px-2 text-[#E8EEEC] hover:bg-white/8 cursor-pointer"
+                                >
+                                  <Pencil className="h-3 w-3" />
+                                  <span>Edit</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDownloadImage(msg.image!)}
+                                  className="inline-flex h-7 items-center gap-1 rounded-lg bg-[#22E56B]/15 px-2 text-[#49F287] hover:bg-[#22E56B]/25 cursor-pointer"
+                                >
+                                  <Download className="h-3 w-3" />
+                                  <span>Save</span>
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                        {msg.content && <MarkdownRenderer content={msg.content} />}
                         {isStreaming && (
                           <span
                             className="ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 rounded-xs bg-[#22E56B]/80"
@@ -301,7 +374,7 @@ export function ChatView({
 
                     {!isStreaming && !msg.error && <MessageSources message={msg} />}
 
-                    {!isStreaming && (
+                    {!isStreaming && !msg.image && (
                       <div className="mt-2.5 flex items-center gap-1">
                         {!msg.error && msg.content && (
                           <button
@@ -348,7 +421,38 @@ export function ChatView({
 
       {/* Bottom composer */}
       <div className="shrink-0 border-t border-white/6 bg-[#0A0C0B]/95 px-4 pt-3 pb-4 backdrop-blur-md sm:px-6">
-        <form onSubmit={handleSubmit} className="mx-auto w-full max-w-3xl">
+        <form onSubmit={handleSubmit} className="mx-auto w-full max-w-3xl space-y-2.5">
+          {/* Intelligence Mode selector */}
+          <div className="flex items-center justify-between gap-2">
+            <div
+              className="inline-flex items-center rounded-xl border border-white/8 bg-[#121614] p-1"
+              role="group"
+              aria-label="Intelligence mode"
+            >
+              {INTELLIGENCE_MODES.map((m) => {
+                const active = mode === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => onChangeMode(m.id)}
+                    aria-pressed={active}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                      active
+                        ? 'bg-[#22E56B] text-[#06120A]'
+                        : 'text-[#9AA7A0] hover:text-[#F1F5F3]'
+                    }`}
+                  >
+                    {m.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+            <span className="hidden text-xs text-[#6E7B74] sm:inline">
+              {INTELLIGENCE_MODES.find((m) => m.id === mode)?.description}
+            </span>
+          </div>
+
           <div className="rounded-2xl border border-white/10 bg-[#121614] transition-colors focus-within:border-[#22E56B]/50">
             <textarea
               ref={textareaRef}
@@ -356,9 +460,11 @@ export function ChatView({
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
               placeholder={
-                webSearchEnabled
-                  ? 'Ask REMAXai anything — live web search is on…'
-                  : 'Message REMAXai…'
+                mode === 'research'
+                  ? 'Enter a question for Deep Research with verified citations…'
+                  : mode === 'think'
+                    ? 'Ask a complex question for careful step-by-step analysis…'
+                    : 'Message REMAXai…'
               }
               aria-label="Message REMAXai"
               rows={1}
@@ -366,23 +472,46 @@ export function ChatView({
             />
 
             <div className="flex items-center justify-between gap-2 px-3 pb-2.5">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
+                {mode !== 'research' && (
+                  <button
+                    type="button"
+                    onClick={onToggleWebSearch}
+                    aria-pressed={webSearchEnabled}
+                    className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                      webSearchEnabled
+                        ? 'border-[#22E56B]/55 bg-[#22E56B]/12 text-[#49F287]'
+                        : 'border-white/8 bg-[#181E1B] text-[#9AA7A0] hover:border-white/16 hover:text-[#F1F5F3]'
+                    }`}
+                  >
+                    <Globe className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span className="hidden sm:inline">Web</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
-                  onClick={onToggleWebSearch}
-                  aria-pressed={webSearchEnabled}
-                  className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                    webSearchEnabled
-                      ? 'border-[#22E56B]/55 bg-[#22E56B]/12 text-[#49F287]'
-                      : 'border-white/8 bg-[#181E1B] text-[#9AA7A0] hover:border-white/16 hover:text-[#F1F5F3]'
-                  }`}
+                  onClick={() => onOpenImageStudio(null)}
+                  disabled={isGenerating}
+                  aria-label="Create or edit image"
+                  title="Image Studio (generate or edit)"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/8 bg-[#181E1B] px-3 text-xs font-medium text-[#9AA7A0] transition-colors hover:border-white/16 hover:text-[#F1F5F3] cursor-pointer disabled:opacity-50"
                 >
-                  <Globe className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Web Search</span>
+                  <ImagePlus className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Image</span>
                 </button>
-                <span className="hidden text-xs text-[#6E7B74] sm:inline">
-                  {model === 'gemini-3.5-flash-lite' ? 'Gemini Lite' : 'Gemini Helium'}
-                </span>
+
+                <button
+                  type="button"
+                  onClick={onOpenVoice}
+                  disabled={isGenerating}
+                  aria-label="Start voice conversation"
+                  title="Voice Conversation (English / Bangla)"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/8 bg-[#181E1B] px-3 text-xs font-medium text-[#9AA7A0] transition-colors hover:border-[#22E56B]/40 hover:text-[#49F287] cursor-pointer disabled:opacity-50"
+                >
+                  <Mic className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Voice</span>
+                </button>
               </div>
 
               {isGenerating ? (
@@ -407,8 +536,8 @@ export function ChatView({
             </div>
           </div>
 
-          <p className="mt-2 text-center text-[11px] text-[#6E7B74]">
-            REMAXai runs on free-tier Gemini API limits and can make mistakes. Verify important information.
+          <p className="text-center text-[11px] text-[#6E7B74]">
+            I&apos;m an AI, and I can make mistakes. Please verify important information.
           </p>
         </form>
       </div>

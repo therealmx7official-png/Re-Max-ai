@@ -184,8 +184,10 @@ private fun RemaxNativeApp(
                                                 )
                                                 Text(
                                                     text = buildString {
-                                                        append(state.preferences.model.shortName)
-                                                        if (state.webSearchEnabled) append(" · Web")
+                                                        append(state.activeMode.label)
+                                                        if (state.webSearchEnabled && state.activeMode != com.mx7.remaxai.data.IntelligenceMode.DEEP_RESEARCH) {
+                                                            append(" · Web")
+                                                        }
                                                     },
                                                     fontSize = 11.sp,
                                                     color = InkSubtle,
@@ -241,9 +243,16 @@ private fun RemaxNativeApp(
                             AppScreen.CHAT -> ChatScreen(
                                 state = state,
                                 onSendMessage = vm::sendMessage,
+                                onSetMode = vm::setMode,
                                 onToggleWebSearch = vm::toggleWebSearch,
                                 onStopGeneration = vm::stopGeneration,
                                 onRegenerate = vm::regenerateResponse,
+                                onGenerateImage = vm::generateImage,
+                                onEditImage = vm::editImage,
+                                onUpdateVoiceLanguage = vm::updateVoiceLanguage,
+                                onStartVoice = vm::startVoiceSession,
+                                onInterruptVoice = vm::interruptVoice,
+                                onStopVoice = vm::stopVoiceSession,
                                 onRetryConnectivity = vm::refreshConnectivity,
                                 onShowMessage = vm::showToast
                             )
@@ -252,7 +261,8 @@ private fun RemaxNativeApp(
                             )
                             AppScreen.SETTINGS -> SettingsScreen(
                                 state = state,
-                                onUpdateModel = vm::updateModel,
+                                onUpdateDefaultMode = vm::updateDefaultMode,
+                                onUpdateVoiceLanguage = vm::updateVoiceLanguage,
                                 onUpdateStyle = vm::updateResponseStyle,
                                 onUpdateDefaultWebSearch = vm::updateDefaultWebSearch,
                                 onSaveProfile = vm::updateProfile,

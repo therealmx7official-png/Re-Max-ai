@@ -1,4 +1,11 @@
-import type { ChatConversation, ChatMessage, ExplorePrompt, UserPreferences, WebSource } from '../types';
+import type {
+  ChatConversation,
+  ChatMessage,
+  ExplorePrompt,
+  IntelligenceMode,
+  UserPreferences,
+  WebSource,
+} from '../types';
 
 export const STORAGE_KEYS = {
   conversations: 'remaxai_conversations_v1',
@@ -7,21 +14,96 @@ export const STORAGE_KEYS = {
 } as const;
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
-  model: 'gemini-3.5-flash-lite',
+  model: 'gpt-6-luna',
+  mode: 'quick',
+  voiceLanguage: 'en',
   responseStyle: 'balanced',
   defaultWebSearch: false,
   waitlistJoined: false,
   waitlistEmail: '',
 };
 
+export const INTELLIGENCE_MODES: Array<{
+  id: IntelligenceMode;
+  label: string;
+  shortLabel: string;
+  description: string;
+}> = [
+  {
+    id: 'quick',
+    label: 'Quick',
+    shortLabel: 'Quick',
+    description: 'Fast, concise answers with minimal filler.',
+  },
+  {
+    id: 'think',
+    label: 'Think',
+    shortLabel: 'Think',
+    description: 'Careful analysis that breaks complex questions into clear steps.',
+  },
+  {
+    id: 'research',
+    label: 'Deep Research',
+    shortLabel: 'Research',
+    description: 'Multi-source web research producing a structured report with clickable citations.',
+  },
+];
+
+export function getModeLabel(mode?: IntelligenceMode): string {
+  switch (mode) {
+    case 'think':
+      return 'Think';
+    case 'research':
+      return 'Deep Research';
+    case 'quick':
+    default:
+      return 'Quick';
+  }
+}
+
+export function getModeShortLabel(mode?: IntelligenceMode): string {
+  switch (mode) {
+    case 'think':
+      return 'Think';
+    case 'research':
+      return 'Research';
+    case 'quick':
+    default:
+      return 'Quick';
+  }
+}
+
+export function isOpenAiModelId(model?: string): boolean {
+  return model === 'gpt-6-luna' || model === 'gpt-6.2-sol';
+}
+
+export function getModelLabel(model?: string): string {
+  switch (model) {
+    case 'gemini-helium':
+      return 'Reasoning';
+    case 'gpt-6-luna':
+      return 'Fast';
+    case 'gpt-6.2-sol':
+      return 'Advanced';
+    case 'gemini-3.5-flash-lite':
+    default:
+      return 'Standard';
+  }
+}
+
+export function getModelShortLabel(model?: string): string {
+  return getModelLabel(model);
+}
+
 export const EXPLORE_PROMPTS: ExplorePrompt[] = [
   {
     id: 'exp-1',
     category: 'Research',
     title: 'Latest AI Model Benchmarks',
-    description: 'Compare recent open-weight and hosted LLM announcements with live web citations.',
-    prompt: 'Summarize the most notable AI model releases and benchmarks from the past few months with verified sources.',
+    description: 'Compare recent open-weight and hosted model announcements with verified web citations.',
+    prompt: 'Summarize the most notable AI model releases and benchmarks from the past few months with verified sources, dates, and conflicting claims.',
     recommendedSearch: true,
+    recommendedMode: 'research',
   },
   {
     id: 'exp-2',
@@ -30,6 +112,7 @@ export const EXPLORE_PROMPTS: ExplorePrompt[] = [
     description: 'Learn reliable AbortController and request sequencing patterns for React apps.',
     prompt: 'Explain how to prevent stale async race conditions in React data fetching using AbortController, with a clean TypeScript example.',
     recommendedSearch: false,
+    recommendedMode: 'think',
   },
   {
     id: 'exp-3',
@@ -38,6 +121,7 @@ export const EXPLORE_PROMPTS: ExplorePrompt[] = [
     description: 'Plan a lean full-stack MVP using genuinely free-tier services and clear upgrade thresholds.',
     prompt: 'Outline a practical free-tier web app architecture (frontend, backend, database, hosting) and clearly highlight which limits trigger paid billing.',
     recommendedSearch: true,
+    recommendedMode: 'research',
   },
   {
     id: 'exp-4',
@@ -46,6 +130,7 @@ export const EXPLORE_PROMPTS: ExplorePrompt[] = [
     description: 'Convert messy engineering notes into crisp README sections and onboarding guides.',
     prompt: 'Give me a reusable README template for a full-stack TypeScript app with concise sections for setup, environment variables, and scripts.',
     recommendedSearch: false,
+    recommendedMode: 'quick',
   },
   {
     id: 'exp-5',
@@ -54,6 +139,7 @@ export const EXPLORE_PROMPTS: ExplorePrompt[] = [
     description: 'Identify the highest-leverage Core Web Vitals fixes for content-heavy web apps.',
     prompt: 'What are the most effective Core Web Vitals optimizations for LCP and INP in modern React applications? Include authoritative references.',
     recommendedSearch: true,
+    recommendedMode: 'research',
   },
   {
     id: 'exp-6',
@@ -62,29 +148,34 @@ export const EXPLORE_PROMPTS: ExplorePrompt[] = [
     description: 'Compare relational normalization against document modeling with concrete trade-offs.',
     prompt: 'Compare PostgreSQL relational schema design vs Firestore document modeling for a multi-user SaaS workspace. Highlight query patterns and trade-offs.',
     recommendedSearch: false,
+    recommendedMode: 'think',
   },
 ];
 
 export const QUICK_STARTERS = [
   {
-    title: 'Summarize recent tech news',
-    prompt: 'What are the biggest developer and AI platform updates recently?',
+    title: 'Research a current topic',
+    prompt: 'What are the biggest developer and mobile platform updates recently?',
     webSearch: true,
+    mode: 'research' as IntelligenceMode,
   },
   {
     title: 'Write clean TypeScript',
     prompt: 'Write a reusable React hook for debounced search input with full TypeScript types.',
     webSearch: false,
+    mode: 'quick' as IntelligenceMode,
   },
   {
-    title: 'Explain a complex topic',
-    prompt: 'Explain how Server-Sent Events (SSE) compare to WebSockets for streaming AI chat responses.',
+    title: 'Break down a complex problem',
+    prompt: 'Compare Server-Sent Events (SSE) vs WebSockets vs WebRTC for real-time assistant apps.',
     webSearch: false,
+    mode: 'think' as IntelligenceMode,
   },
   {
     title: 'Plan a project roadmap',
-    prompt: 'Create a focused 4-week launch checklist for an indie SaaS MVP built on a small budget.',
+    prompt: 'Create a focused 4-week launch checklist for an indie mobile SaaS app on a small budget.',
     webSearch: false,
+    mode: 'think' as IntelligenceMode,
   },
 ];
 
@@ -101,7 +192,10 @@ export function deriveChatTitle(firstMessage: string): string {
   return `${(lastSpace > 20 ? sliced.slice(0, lastSpace) : sliced).trim()}…`;
 }
 
-export function createConversation(webSearchEnabled = false): ChatConversation {
+export function createConversation(
+  webSearchEnabled = false,
+  mode: IntelligenceMode = 'quick'
+): ChatConversation {
   const now = Date.now();
   return {
     id: createId('chat'),
@@ -110,6 +204,7 @@ export function createConversation(webSearchEnabled = false): ChatConversation {
     updatedAt: now,
     messages: [],
     webSearchEnabled,
+    mode,
   };
 }
 
@@ -224,7 +319,6 @@ export function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
   while (i < lines.length) {
     const line = lines[i];
 
-    // Fenced code block
     const fenceMatch = line.match(/^```([\w-]*)\s*$/);
     if (fenceMatch) {
       const language = fenceMatch[1] || 'text';
@@ -313,7 +407,9 @@ export function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
   return blocks;
 }
 
-export function buildApiPayloadMessages(messages: ChatMessage[]): Array<{ role: 'user' | 'assistant'; content: string }> {
+export function buildApiPayloadMessages(
+  messages: ChatMessage[]
+): Array<{ role: 'user' | 'assistant'; content: string }> {
   return messages
     .filter((m) => !m.error && m.content.trim().length > 0)
     .slice(-30)

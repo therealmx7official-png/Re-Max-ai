@@ -53,8 +53,9 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.mx7.remaxai.data.RemaxModel
+import com.mx7.remaxai.data.IntelligenceMode
 import com.mx7.remaxai.data.ResponseStyle
+import com.mx7.remaxai.data.VoiceLanguage
 import com.mx7.remaxai.ui.ConnectionState
 import com.mx7.remaxai.ui.RemaxUiState
 import com.mx7.remaxai.ui.theme.Charcoal
@@ -64,15 +65,16 @@ import com.mx7.remaxai.ui.theme.Hairline
 import com.mx7.remaxai.ui.theme.HairlineStrong
 import com.mx7.remaxai.ui.theme.InkLight
 import com.mx7.remaxai.ui.theme.InkMuted
-import com.mx7.remaxai.ui.theme.InkSubtle
 import com.mx7.remaxai.ui.theme.NeonGreen
 import com.mx7.remaxai.ui.theme.NeonGreenBright
 import com.mx7.remaxai.ui.theme.Obsidian
+import com.mx7.remaxai.ui.theme.WarningText
 
 @Composable
 fun SettingsScreen(
     state: RemaxUiState,
-    onUpdateModel: (RemaxModel) -> Unit,
+    onUpdateDefaultMode: (IntelligenceMode) -> Unit,
+    onUpdateVoiceLanguage: (VoiceLanguage) -> Unit,
     onUpdateStyle: (ResponseStyle) -> Unit,
     onUpdateDefaultWebSearch: (Boolean) -> Unit,
     onSaveProfile: (String, String) -> Unit,
@@ -101,7 +103,7 @@ fun SettingsScreen(
             Text("Settings & Profile", style = MaterialTheme.typography.headlineSmall)
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                "Manage your local profile, Gemini defaults, and saved chat history.",
+                "Manage your local profile, intelligence defaults, voice language, and saved history.",
                 style = MaterialTheme.typography.bodyMedium
             )
         }
@@ -138,28 +140,14 @@ fun SettingsScreen(
                                 .joinToString("") { it.first().uppercase() }
                         }
                         if (initials.isNotEmpty()) {
-                            Text(
-                                text = initials,
-                                fontWeight = FontWeight.Bold,
-                                color = NeonGreenBright,
-                                fontSize = 15.sp
-                            )
+                            Text(initials, fontWeight = FontWeight.Bold, color = NeonGreenBright, fontSize = 15.sp)
                         } else {
-                            Icon(
-                                imageVector = Icons.Rounded.Person,
-                                contentDescription = null,
-                                tint = NeonGreen,
-                                modifier = Modifier.size(22.dp)
-                            )
+                            Icon(Icons.Rounded.Person, contentDescription = null, tint = NeonGreen, modifier = Modifier.size(22.dp))
                         }
                     }
                     Column {
                         Text("User Profile", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "Stored locally on device · Free plan",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = InkMuted
-                        )
+                        Text("Stored locally on device · Free plan", style = MaterialTheme.typography.bodySmall, color = InkMuted)
                     }
                 }
 
@@ -184,10 +172,7 @@ fun SettingsScreen(
                 Button(
                     onClick = { onSaveProfile(nameInput, emailInput) },
                     shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = NeonGreen,
-                        contentColor = Color(0xFF06120A)
-                    ),
+                    colors = ButtonDefaults.buttonColors(containerColor = NeonGreen, contentColor = Color(0xFF06120A)),
                     modifier = Modifier.height(44.dp)
                 ) {
                     Text("Save Profile", fontWeight = FontWeight.SemiBold)
@@ -195,52 +180,58 @@ fun SettingsScreen(
             }
         }
 
-        // Model selection
+        // Default Intelligence Mode
         item {
             HorizontalDivider(color = Hairline)
             Spacer(modifier = Modifier.height(16.dp))
-            Text("Default Model", style = MaterialTheme.typography.titleMedium)
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                "Both models run securely on the server using free-tier eligible quotas.",
-                style = MaterialTheme.typography.bodySmall,
-                color = InkMuted
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                RemaxModel.entries.forEach { option ->
-                    val selected = state.preferences.model == option
-                    Column(
+            Text("Default Intelligence Mode", style = MaterialTheme.typography.titleMedium)
+            Spacer(modifier = Modifier.height(10.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                IntelligenceMode.entries.forEach { option ->
+                    val selected = state.preferences.mode == option
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(RoundedCornerShape(14.dp))
                             .background(if (selected) NeonGreen.copy(alpha = 0.09f) else Charcoal)
-                            .border(
-                                1.dp,
-                                if (selected) NeonGreen.copy(alpha = 0.6f) else Hairline,
-                                RoundedCornerShape(16.dp)
-                            )
-                            .clickable { onUpdateModel(option) }
-                            .padding(14.dp)
+                            .border(1.dp, if (selected) NeonGreen.copy(alpha = 0.6f) else Hairline, RoundedCornerShape(14.dp))
+                            .clickable { onUpdateDefaultMode(option) }
+                            .padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(option.displayName, fontWeight = FontWeight.SemiBold, color = InkLight)
-                            if (selected) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Check,
-                                    contentDescription = "Selected",
-                                    tint = NeonGreen,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(option.label, fontWeight = FontWeight.SemiBold, color = InkLight)
+                            Text(option.description, fontSize = 12.sp, color = InkMuted)
                         }
-                        Text(option.tierLabel, fontSize = 11.5.sp, color = InkSubtle)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(option.description, fontSize = 12.5.sp, color = InkMuted)
+                        if (selected) {
+                            Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = NeonGreen, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+        }
+
+        // Voice Language
+        item {
+            HorizontalDivider(color = Hairline)
+            Spacer(modifier = Modifier.height(16.dp))
+            Text("Voice Language", style = MaterialTheme.typography.titleMedium)
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                VoiceLanguage.entries.forEach { lang ->
+                    val selected = state.preferences.voiceLanguage == lang
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (selected) NeonGreen.copy(alpha = 0.1f) else Charcoal)
+                            .border(1.dp, if (selected) NeonGreen.copy(alpha = 0.6f) else Hairline, RoundedCornerShape(12.dp))
+                            .clickable { onUpdateVoiceLanguage(lang) }
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(lang.label, fontWeight = FontWeight.Medium, color = if (selected) NeonGreenBright else InkLight, fontSize = 13.sp)
                     }
                 }
             }
@@ -260,11 +251,7 @@ fun SettingsScreen(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
                             .background(if (selected) NeonGreen.copy(alpha = 0.09f) else Charcoal)
-                            .border(
-                                1.dp,
-                                if (selected) NeonGreen.copy(alpha = 0.6f) else Hairline,
-                                RoundedCornerShape(14.dp)
-                            )
+                            .border(1.dp, if (selected) NeonGreen.copy(alpha = 0.6f) else Hairline, RoundedCornerShape(14.dp))
                             .clickable { onUpdateStyle(style) }
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -275,12 +262,7 @@ fun SettingsScreen(
                             Text(style.description, fontSize = 12.sp, color = InkMuted)
                         }
                         if (selected) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = "Selected",
-                                tint = NeonGreen,
-                                modifier = Modifier.size(18.dp)
-                            )
+                            Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = NeonGreen, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -299,24 +281,10 @@ fun SettingsScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Public,
-                    contentDescription = null,
-                    tint = NeonGreen,
-                    modifier = Modifier.size(20.dp)
-                )
+                Icon(Icons.Rounded.Public, contentDescription = null, tint = NeonGreen, modifier = Modifier.size(20.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "Default Web Search",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = InkLight
-                    )
-                    Text(
-                        "Turn on live search grounding automatically for new chats.",
-                        fontSize = 12.sp,
-                        color = InkMuted
-                    )
+                    Text("Default Web Search", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = InkLight)
+                    Text("Turn on live web grounding automatically for new chats.", fontSize = 12.sp, color = InkMuted)
                 }
                 Switch(
                     checked = state.preferences.defaultWebSearch,
@@ -331,56 +299,57 @@ fun SettingsScreen(
             }
         }
 
-        // Live AI server connection check
+        // Live server status + feature capabilities
         item {
             val dotColor = when (state.connectionState) {
                 ConnectionState.CONNECTED -> NeonGreen
                 ConnectionState.CHECKING -> InkMuted
                 else -> ErrorText
             }
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
                     .background(Charcoal)
                     .border(1.dp, Hairline, RoundedCornerShape(16.dp))
                     .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(dotColor)
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "AI Server Status",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = InkLight
-                    )
-                    Text(
-                        state.connectionState.label,
-                        fontSize = 12.sp,
-                        color = InkMuted
-                    )
-                }
-                OutlinedButton(
-                    onClick = onTestConnection,
-                    enabled = state.connectionState != ConnectionState.CHECKING,
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = null,
-                        tint = InkLight,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Test", color = InkLight, fontSize = 12.sp)
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(dotColor))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("REMAXai Server Status", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = InkLight)
+                        Text(state.connectionState.label, fontSize = 12.sp, color = InkMuted)
+                    }
+                    OutlinedButton(
+                        onClick = onTestConnection,
+                        enabled = state.connectionState != ConnectionState.CHECKING,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, tint = InkLight, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Test", color = InkLight, fontSize = 12.sp)
+                    }
+                }
+                val caps = state.capabilities
+                listOf(
+                    "Chat (Quick & Think)" to caps.chat,
+                    "Deep Research" to caps.research,
+                    "Image Generation & Editing" to caps.imageGeneration,
+                    "Realtime Voice" to caps.voiceRealtime
+                ).forEach { (label, ready) ->
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(label, fontSize = 12.sp, color = InkMuted)
+                        Text(
+                            if (ready) "Ready" else "Needs server key",
+                            fontSize = 12.sp,
+                            color = if (ready) NeonGreenBright else WarningText
+                        )
+                    }
                 }
             }
         }
@@ -396,30 +365,18 @@ fun SettingsScreen(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Info,
-                        contentDescription = null,
-                        tint = NeonGreen,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text("Free-First Architecture", fontWeight = FontWeight.SemiBold, color = InkLight)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.Info, contentDescription = null, tint = NeonGreen, modifier = Modifier.size(18.dp))
+                    Text("Free-First Security & Limits", fontWeight = FontWeight.SemiBold, color = InkLight)
                 }
                 Text(
-                    "All Gemini API keys remain strictly on the backend server—no API keys are stored in this APK. Chat history is saved locally on your phone with no required paid database.",
+                    "Permanent API keys stay exclusively on the backend server—no API keys are bundled in this APK. Usage is rate-limited to prevent unexpected costs, and paid billing is never enabled automatically.",
                     fontSize = 12.5.sp,
                     lineHeight = 18.sp,
                     color = InkMuted
                 )
                 TextButton(onClick = onOpenSubscription, contentPadding = PaddingValues(0.dp)) {
-                    Text(
-                        "View planned TURBO PRO details (৳200/month) →",
-                        color = NeonGreenBright,
-                        fontSize = 12.5.sp
-                    )
+                    Text("View planned TURBO PRO details (৳200/month) →", color = NeonGreenBright, fontSize = 12.5.sp)
                 }
             }
         }
@@ -428,23 +385,14 @@ fun SettingsScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Local Chat History", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "${state.conversations.size} saved conversations on this device.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = InkMuted
-                )
+                Text("${state.conversations.size} saved conversations on this device.", style = MaterialTheme.typography.bodySmall, color = InkMuted)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(
                         onClick = { clipboard.setText(AnnotatedString(onGetExportJson())) },
                         enabled = state.conversations.isNotEmpty(),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ContentCopy,
-                            contentDescription = null,
-                            tint = InkLight,
-                            modifier = Modifier.size(16.dp)
-                        )
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, tint = InkLight, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Copy JSON", color = InkLight, fontSize = 13.sp)
                     }
@@ -454,12 +402,7 @@ fun SettingsScreen(
                         shape = RoundedCornerShape(12.dp),
                         border = androidx.compose.foundation.BorderStroke(1.dp, ErrorBorder)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = null,
-                            tint = ErrorText,
-                            modifier = Modifier.size(16.dp)
-                        )
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = ErrorText, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Clear All", color = ErrorText, fontSize = 13.sp)
                     }

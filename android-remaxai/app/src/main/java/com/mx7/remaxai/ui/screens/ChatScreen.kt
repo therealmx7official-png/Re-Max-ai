@@ -1,8 +1,18 @@
 package com.mx7.remaxai.ui.screens
 
+import android.Manifest
+import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -18,6 +28,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,6 +41,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -42,6 +54,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -50,14 +63,20 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -65,6 +84,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -73,6 +94,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -84,6 +106,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -95,10 +119,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import com.mx7.remaxai.data.ChatImageData
 import com.mx7.remaxai.data.ChatMessage
+import com.mx7.remaxai.data.IntelligenceMode
 import com.mx7.remaxai.data.MessageRole
 import com.mx7.remaxai.data.QUICK_STARTERS
 import com.mx7.remaxai.data.SearchStatus
+import com.mx7.remaxai.data.VoiceLanguage
+import com.mx7.remaxai.data.VoiceState
 import com.mx7.remaxai.data.WebSource
 import com.mx7.remaxai.ui.RemaxUiState
 import com.mx7.remaxai.ui.components.MarkdownText
@@ -127,6 +157,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.File
 
 private data class AttachedTextFile(
     val name: String,
@@ -142,6 +174,7 @@ private val TEXT_EXTENSIONS = setOf(
 
 private const val MAX_ATTACHMENT_CHARS = 10_000
 private const val MAX_ATTACHMENT_BYTES = 40_000
+private const val MAX_IMAGE_UPLOAD_BYTES = 6 * 1024 * 1024
 
 private fun readAttachedTextFile(context: Context, uri: Uri): AttachedTextFile? {
     val resolver = context.contentResolver
@@ -160,12 +193,11 @@ private fun readAttachedTextFile(context: Context, uri: Uri): AttachedTextFile? 
         mime == "application/json" ||
         mime == "application/xml" ||
         mime == "application/javascript"
-    if (!allowedMime && ext !in TEXT_EXTENSIONS) {
-        return null
-    }
+    if (!allowedMime && ext !in TEXT_EXTENSIONS) return null
+
     return resolver.openInputStream(uri)?.use { stream ->
         val buffer = ByteArray(4096)
-        val out = java.io.ByteArrayOutputStream()
+        val out = ByteArrayOutputStream()
         var total = 0
         var hitByteLimit = false
         while (total < MAX_ATTACHMENT_BYTES) {
@@ -180,22 +212,105 @@ private fun readAttachedTextFile(context: Context, uri: Uri): AttachedTextFile? 
         }
         val decoded = out.toString(Charsets.UTF_8.name())
         val truncated = hitByteLimit || decoded.length > MAX_ATTACHMENT_CHARS
-        val content = if (decoded.length > MAX_ATTACHMENT_CHARS) {
-            decoded.take(MAX_ATTACHMENT_CHARS)
-        } else {
-            decoded
-        }
+        val content = if (decoded.length > MAX_ATTACHMENT_CHARS) decoded.take(MAX_ATTACHMENT_CHARS) else decoded
         if (content.isBlank()) null else AttachedTextFile(displayName, content, truncated)
+    }
+}
+
+private fun readImageAsDataUrl(context: Context, uri: Uri): Pair<String, String>? {
+    val resolver = context.contentResolver
+    val mime = resolver.getType(uri).orEmpty().lowercase().ifBlank { "image/png" }
+    if (mime != "image/png" && mime != "image/jpeg" && mime != "image/webp") return null
+    val bytes = resolver.openInputStream(uri)?.use { stream ->
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (total <= MAX_IMAGE_UPLOAD_BYTES) {
+            val read = stream.read(buf)
+            if (read <= 0) break
+            total += read
+            if (total > MAX_IMAGE_UPLOAD_BYTES) return null
+            out.write(buf, 0, read)
+        }
+        out.toByteArray()
+    } ?: return null
+    if (bytes.isEmpty()) return null
+    val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+    return "data:$mime;base64,$b64" to mime
+}
+
+private fun decodeDataUrlBitmap(dataUrl: String): Bitmap? {
+    val base64Part = dataUrl.substringAfter("base64,", "")
+    if (base64Part.isBlank()) return null
+    return try {
+        val bytes = Base64.decode(base64Part, Base64.DEFAULT)
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private fun saveImageToGallery(context: Context, image: ChatImageData): Boolean {
+    return try {
+        val base64Part = image.dataUrl.substringAfter("base64,", "")
+        if (base64Part.isBlank()) return false
+        val bytes = Base64.decode(base64Part, Base64.DEFAULT)
+        val fileName = "REMAXai_${System.currentTimeMillis()}.png"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/REMAXai")
+            }
+            val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: return false
+            context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: return false
+            true
+        } else {
+            val dir = File(context.cacheDir, "shared_images").apply { mkdirs() }
+            File(dir, fileName).writeBytes(bytes)
+            true
+        }
+    } catch (_: Exception) {
+        false
+    }
+}
+
+private fun shareImage(context: Context, image: ChatImageData): Boolean {
+    return try {
+        val base64Part = image.dataUrl.substringAfter("base64,", "")
+        if (base64Part.isBlank()) return false
+        val bytes = Base64.decode(base64Part, Base64.DEFAULT)
+        val dir = File(context.cacheDir, "shared_images").apply { mkdirs() }
+        val file = File(dir, "remaxai_share_${System.currentTimeMillis()}.png")
+        file.writeBytes(bytes)
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "image/png"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, "Share REMAXai image"))
+        true
+    } catch (_: Exception) {
+        false
     }
 }
 
 @Composable
 fun ChatScreen(
     state: RemaxUiState,
-    onSendMessage: (String, Boolean?) -> Unit,
+    onSendMessage: (String, Boolean?, IntelligenceMode?) -> Unit,
+    onSetMode: (IntelligenceMode) -> Unit,
     onToggleWebSearch: () -> Unit,
     onStopGeneration: () -> Unit,
     onRegenerate: (String, Boolean?) -> Unit,
+    onGenerateImage: (String, String, (String?) -> Unit) -> Unit,
+    onEditImage: (String, String, String, String, (String?) -> Unit) -> Unit,
+    onUpdateVoiceLanguage: (VoiceLanguage) -> Unit,
+    onStartVoice: () -> Unit,
+    onInterruptVoice: () -> Unit,
+    onStopVoice: () -> Unit,
     onRetryConnectivity: () -> Unit,
     onShowMessage: (String) -> Unit
 ) {
@@ -205,15 +320,17 @@ fun ChatScreen(
     var attachedFile by remember { mutableStateOf<AttachedTextFile?>(null) }
     var composerFocused by remember { mutableStateOf(false) }
 
+    var showImageDialog by remember { mutableStateOf(false) }
+    var imageEditTarget by remember { mutableStateOf<ChatImageData?>(null) }
+    var showVoiceDialog by remember { mutableStateOf(false) }
+
     val messages = state.activeConversation?.messages.orEmpty()
     val listState = rememberLazyListState()
     val lastAssistantId = remember(messages) {
         messages.lastOrNull { it.role == MessageRole.ASSISTANT }?.id
     }
     val showScrollToBottom by remember {
-        derivedStateOf {
-            messages.isNotEmpty() && listState.canScrollForward
-        }
+        derivedStateOf { messages.isNotEmpty() && listState.canScrollForward }
     }
 
     val filePicker = rememberLauncherForActivityResult(
@@ -238,6 +355,16 @@ fun ChatScreen(
         }
     }
 
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            onStartVoice()
+        } else {
+            onShowMessage("Microphone permission is required for live voice conversation.")
+        }
+    }
+
     LaunchedEffect(messages.size, messages.lastOrNull()?.content?.length) {
         if (messages.isNotEmpty()) {
             listState.animateScrollToItem(messages.lastIndex)
@@ -258,7 +385,7 @@ fun ChatScreen(
         }
         draft = ""
         attachedFile = null
-        onSendMessage(composed, null)
+        onSendMessage(composed, null, null)
     }
 
     Column(
@@ -267,7 +394,6 @@ fun ChatScreen(
             .background(Obsidian)
             .imePadding()
     ) {
-        // Offline status banner
         AnimatedVisibility(visible = state.isOffline) {
             Row(
                 modifier = Modifier
@@ -278,28 +404,19 @@ fun ChatScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.WifiOff,
-                    contentDescription = null,
-                    tint = WarningText,
-                    modifier = Modifier.size(18.dp)
-                )
+                Icon(Icons.Rounded.WifiOff, contentDescription = null, tint = WarningText, modifier = Modifier.size(18.dp))
                 Text(
                     text = "You are offline. Reconnect to send messages.",
                     color = WarningText,
                     fontSize = 12.5.sp,
                     modifier = Modifier.weight(1f)
                 )
-                TextButton(
-                    onClick = onRetryConnectivity,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                ) {
+                TextButton(onClick = onRetryConnectivity, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
                     Text("Retry", color = WarningText, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                 }
             }
         }
 
-        // Main chat area
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -309,8 +426,10 @@ fun ChatScreen(
             if (messages.isEmpty()) {
                 WelcomeEmptyState(
                     serverKeyMissing = state.serverKeyMissing,
+                    activeMode = state.activeMode,
+                    researchReady = state.capabilities.research,
                     isGenerating = state.isGenerating,
-                    onPickStarter = { prompt, useSearch -> onSendMessage(prompt, useSearch) }
+                    onPickStarter = { prompt, useSearch, mode -> onSendMessage(prompt, useSearch, mode) }
                 )
             } else {
                 LazyColumn(
@@ -323,21 +442,25 @@ fun ChatScreen(
                 ) {
                     items(messages, key = { it.id }) { msg ->
                         if (msg.role == MessageRole.USER) {
-                            UserMessageBubble(msg.content)
+                            UserMessageBubble(msg)
                         } else {
                             AssistantMessageRow(
                                 message = msg,
                                 isStreaming = state.isGenerating && msg.id == state.streamingMessageId,
                                 isLatestAssistant = msg.id == lastAssistantId,
                                 isGenerating = state.isGenerating,
-                                onRegenerate = { overrideSearch -> onRegenerate(msg.id, overrideSearch) }
+                                onRegenerate = { overrideSearch -> onRegenerate(msg.id, overrideSearch) },
+                                onEditImage = { img ->
+                                    imageEditTarget = img
+                                    showImageDialog = true
+                                },
+                                onShowMessage = onShowMessage
                             )
                         }
                     }
                 }
             }
 
-            // Floating jump-to-latest button
             androidx.compose.animation.AnimatedVisibility(
                 visible = showScrollToBottom,
                 enter = fadeIn() + scaleIn(),
@@ -349,9 +472,7 @@ fun ChatScreen(
                 SmallFloatingActionButton(
                     onClick = {
                         scope.launch {
-                            if (messages.isNotEmpty()) {
-                                listState.animateScrollToItem(messages.lastIndex)
-                            }
+                            if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
                         }
                     },
                     shape = CircleShape,
@@ -361,11 +482,7 @@ fun ChatScreen(
                         .size(36.dp)
                         .border(1.dp, HairlineStrong, CircleShape)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = "Scroll to latest message",
-                        modifier = Modifier.size(20.dp)
-                    )
+                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Scroll to latest message", modifier = Modifier.size(20.dp))
                 }
             }
         }
@@ -376,9 +493,43 @@ fun ChatScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(Obsidian)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // Intelligence Mode segmented bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 760.dp)
+                    .padding(bottom = 8.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Charcoal)
+                    .border(1.dp, Hairline, RoundedCornerShape(14.dp))
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                IntelligenceMode.entries.forEach { m ->
+                    val selected = state.activeMode == m
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (selected) NeonGreen else Color.Transparent)
+                            .clickable(enabled = !state.isGenerating) { onSetMode(m) }
+                            .padding(vertical = 7.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = m.shortLabel,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (selected) Color(0xFF051109) else InkMuted,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -391,7 +542,6 @@ fun ChatScreen(
                         shape = RoundedCornerShape(24.dp)
                     )
             ) {
-                // Attached file preview chip
                 AnimatedVisibility(visible = attachedFile != null) {
                     attachedFile?.let { file ->
                         Row(
@@ -404,12 +554,7 @@ fun ChatScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Description,
-                                contentDescription = null,
-                                tint = NeonGreen,
-                                modifier = Modifier.size(16.dp)
-                            )
+                            Icon(Icons.Rounded.Description, contentDescription = null, tint = NeonGreen, modifier = Modifier.size(16.dp))
                             Text(
                                 text = "${file.name} · ${file.content.length} chars",
                                 fontSize = 12.sp,
@@ -418,16 +563,8 @@ fun ChatScreen(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false)
                             )
-                            IconButton(
-                                onClick = { attachedFile = null },
-                                modifier = Modifier.size(26.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Remove attachment",
-                                    tint = InkMuted,
-                                    modifier = Modifier.size(15.dp)
-                                )
+                            IconButton(onClick = { attachedFile = null }, modifier = Modifier.size(26.dp)) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Remove attachment", tint = InkMuted, modifier = Modifier.size(15.dp))
                             }
                         }
                     }
@@ -440,10 +577,10 @@ fun ChatScreen(
                 ) {
                     if (draft.isEmpty()) {
                         Text(
-                            text = if (state.webSearchEnabled) {
-                                "Ask anything with live web search…"
-                            } else {
-                                "Message REMAXai…"
+                            text = when (state.activeMode) {
+                                IntelligenceMode.DEEP_RESEARCH -> "Ask a research question for a cited report…"
+                                IntelligenceMode.THINK -> "Ask a complex question to analyze carefully…"
+                                IntelligenceMode.QUICK -> "Message REMAXai…"
                             },
                             color = InkSubtle,
                             fontSize = 15.sp
@@ -452,11 +589,7 @@ fun ChatScreen(
                     BasicTextField(
                         value = draft,
                         onValueChange = { draft = it },
-                        textStyle = TextStyle(
-                            color = InkLight,
-                            fontSize = 15.sp,
-                            lineHeight = 22.sp
-                        ),
+                        textStyle = TextStyle(color = InkLight, fontSize = 15.sp, lineHeight = 22.sp),
                         cursorBrush = SolidColor(NeonGreen),
                         maxLines = 6,
                         modifier = Modifier
@@ -476,12 +609,9 @@ fun ChatScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        // Attachment button
                         IconButton(
                             onClick = {
-                                filePicker.launch(
-                                    arrayOf("text/*", "application/json", "application/xml", "application/octet-stream")
-                                )
+                                filePicker.launch(arrayOf("text/*", "application/json", "application/xml", "application/octet-stream"))
                             },
                             enabled = !state.isGenerating,
                             modifier = Modifier
@@ -491,92 +621,113 @@ fun ChatScreen(
                                 .border(1.dp, Hairline, CircleShape)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.AttachFile,
+                                Icons.Rounded.AttachFile,
                                 contentDescription = "Attach text or code file",
                                 tint = if (attachedFile != null) NeonGreen else InkMuted,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
 
-                        // Web Search toggle
-                        val activeSearch = state.webSearchEnabled
-                        Row(
+                        IconButton(
+                            onClick = {
+                                imageEditTarget = null
+                                showImageDialog = true
+                            },
+                            enabled = !state.isGenerating,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(if (activeSearch) NeonGreenSoft else SurfaceDark)
-                                .border(
-                                    1.dp,
-                                    if (activeSearch) NeonGreen.copy(alpha = 0.55f) else Hairline,
-                                    RoundedCornerShape(18.dp)
-                                )
-                                .clickable(onClick = onToggleWebSearch)
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(SurfaceDark)
+                                .border(1.dp, Hairline, CircleShape)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Public,
-                                contentDescription = null,
-                                tint = if (activeSearch) NeonGreenBright else InkMuted,
-                                modifier = Modifier.size(15.dp)
+                                Icons.Rounded.AddPhotoAlternate,
+                                contentDescription = "Generate or edit image",
+                                tint = InkMuted,
+                                modifier = Modifier.size(18.dp)
                             )
-                            Text(
-                                text = "Search",
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = if (activeSearch) NeonGreenBright else InkMuted
+                        }
+
+                        IconButton(
+                            onClick = { showVoiceDialog = true },
+                            enabled = !state.isGenerating,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(SurfaceDark)
+                                .border(1.dp, Hairline, CircleShape)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Mic,
+                                contentDescription = "Voice conversation",
+                                tint = InkMuted,
+                                modifier = Modifier.size(18.dp)
                             )
+                        }
+
+                        if (state.activeMode != IntelligenceMode.DEEP_RESEARCH) {
+                            val activeSearch = state.webSearchEnabled
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(if (activeSearch) NeonGreenSoft else SurfaceDark)
+                                    .border(
+                                        1.dp,
+                                        if (activeSearch) NeonGreen.copy(alpha = 0.55f) else Hairline,
+                                        RoundedCornerShape(18.dp)
+                                    )
+                                    .clickable(onClick = onToggleWebSearch)
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Public,
+                                    contentDescription = null,
+                                    tint = if (activeSearch) NeonGreenBright else InkMuted,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = "Web",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (activeSearch) NeonGreenBright else InkMuted
+                                )
+                            }
                         }
                     }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = state.preferences.model.shortName,
-                            fontSize = 11.5.sp,
-                            color = InkSubtle,
-                            maxLines = 1
-                        )
-
-                        AnimatedContent(
-                            targetState = state.isGenerating,
-                            transitionSpec = { (fadeIn() + scaleIn()).togetherWith(fadeOut() + scaleOut()) },
-                            label = "send_stop"
-                        ) { generating ->
-                            if (generating) {
-                                IconButton(
-                                    onClick = onStopGeneration,
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0x28FFFFFF))
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Stop,
-                                        contentDescription = "Stop generating",
-                                        tint = InkLight,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            } else {
-                                val canSend = draft.isNotBlank() || attachedFile != null
-                                IconButton(
-                                    onClick = { submitDraft() },
-                                    enabled = canSend,
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(CircleShape)
-                                        .background(if (canSend) NeonGreen else Color(0x16FFFFFF))
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.ArrowUpward,
-                                        contentDescription = "Send message",
-                                        tint = if (canSend) Color(0xFF051109) else InkSubtle,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
+                    AnimatedContent(
+                        targetState = state.isGenerating,
+                        transitionSpec = { (fadeIn() + scaleIn()).togetherWith(fadeOut() + scaleOut()) },
+                        label = "send_stop"
+                    ) { generating ->
+                        if (generating) {
+                            IconButton(
+                                onClick = onStopGeneration,
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0x28FFFFFF))
+                            ) {
+                                Icon(Icons.Rounded.Stop, contentDescription = "Stop generating", tint = InkLight, modifier = Modifier.size(18.dp))
+                            }
+                        } else {
+                            val canSend = draft.isNotBlank() || attachedFile != null
+                            IconButton(
+                                onClick = { submitDraft() },
+                                enabled = canSend,
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(if (canSend) NeonGreen else Color(0x16FFFFFF))
+                            ) {
+                                Icon(
+                                    Icons.Rounded.ArrowUpward,
+                                    contentDescription = "Send message",
+                                    tint = if (canSend) Color(0xFF051109) else InkSubtle,
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
                         }
                     }
@@ -585,7 +736,7 @@ fun ChatScreen(
 
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "REMAXai uses free-tier Gemini limits · Verify important facts",
+                text = "I'm an AI, and I can make mistakes. Please verify important information.",
                 fontSize = 11.sp,
                 color = InkSubtle,
                 textAlign = TextAlign.Center,
@@ -593,13 +744,353 @@ fun ChatScreen(
             )
         }
     }
+
+    if (showImageDialog) {
+        ImageStudioDialog(
+            initialEditImage = imageEditTarget,
+            imagesAvailable = state.capabilities.imageGeneration,
+            busy = state.imageBusy,
+            onDismiss = { showImageDialog = false },
+            onGenerate = { prompt, size, onResult -> onGenerateImage(prompt, size, onResult) },
+            onEdit = { prompt, dataUrl, mime, size, onResult -> onEditImage(prompt, dataUrl, mime, size, onResult) }
+        )
+    }
+
+    if (showVoiceDialog) {
+        VoiceConversationDialog(
+            voiceState = state.voiceState,
+            voiceError = state.voiceError,
+            voiceLanguage = state.preferences.voiceLanguage,
+            voiceAvailable = state.capabilities.voiceRealtime,
+            userTranscript = state.voiceUserTranscript,
+            assistantTranscript = state.voiceAssistantTranscript,
+            onChangeLanguage = onUpdateVoiceLanguage,
+            onStart = {
+                val granted = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+                if (granted) {
+                    onStartVoice()
+                } else {
+                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            },
+            onInterrupt = onInterruptVoice,
+            onStop = onStopVoice,
+            onDismiss = {
+                onStopVoice()
+                showVoiceDialog = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun ImageStudioDialog(
+    initialEditImage: ChatImageData?,
+    imagesAvailable: Boolean,
+    busy: Boolean,
+    onDismiss: () -> Unit,
+    onGenerate: (String, String, (String?) -> Unit) -> Unit,
+    onEdit: (String, String, String, String, (String?) -> Unit) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var isEditTab by remember(initialEditImage) { mutableStateOf(initialEditImage != null) }
+    var prompt by remember { mutableStateOf("") }
+    var size by remember { mutableStateOf("1024x1024") }
+    var sourceDataUrl by remember(initialEditImage) { mutableStateOf(initialEditImage?.dataUrl) }
+    var sourceMime by remember(initialEditImage) { mutableStateOf(initialEditImage?.mimeType ?: "image/png") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    val imagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                val loaded = withContext(Dispatchers.IO) { readImageAsDataUrl(context, uri) }
+                if (loaded != null) {
+                    sourceDataUrl = loaded.first
+                    sourceMime = loaded.second
+                    errorMsg = null
+                } else {
+                    errorMsg = "Select a PNG, JPEG, or WebP image under 6 MB."
+                }
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        containerColor = Charcoal,
+        titleContentColor = InkLight,
+        title = { Text("Image Studio", fontWeight = FontWeight.SemiBold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Obsidian)
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf(false to "Generate", true to "Edit").forEach { (tabEdit, label) ->
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (isEditTab == tabEdit) NeonGreen else Color.Transparent)
+                                .clickable(enabled = !busy) { isEditTab = tabEdit }
+                                .padding(vertical = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isEditTab == tabEdit) Color(0xFF06120A) else InkMuted
+                            )
+                        }
+                    }
+                }
+
+                if (!imagesAvailable) {
+                    Text(
+                        text = "Requires OPENAI_API_KEY configured on the REMAXai server. No placeholder images are generated.",
+                        color = WarningText,
+                        fontSize = 11.5.sp
+                    )
+                }
+
+                if (isEditTab) {
+                    OutlinedButton(
+                        onClick = { imagePicker.launch(arrayOf("image/png", "image/jpeg", "image/webp")) },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (sourceDataUrl != null) "Image ready (tap to change)" else "Pick image to edit", fontSize = 12.sp)
+                    }
+                }
+
+                OutlinedTextField(
+                    value = prompt,
+                    onValueChange = { prompt = it },
+                    label = { Text(if (isEditTab) "Describe the edit" else "Describe the image") },
+                    minLines = 2,
+                    maxLines = 4,
+                    enabled = !busy,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = NeonGreen,
+                        unfocusedBorderColor = HairlineStrong,
+                        focusedTextColor = InkLight,
+                        unfocusedTextColor = InkLight,
+                        cursorColor = NeonGreen
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("1024x1024" to "1:1", "1024x1536" to "2:3", "1536x1024" to "3:2").forEach { (id, label) ->
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (size == id) NeonGreenSoft else Obsidian)
+                                .border(1.dp, if (size == id) NeonGreen else Hairline, RoundedCornerShape(8.dp))
+                                .clickable(enabled = !busy) { size = id }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(label, fontSize = 11.5.sp, color = if (size == id) NeonGreenBright else InkMuted)
+                        }
+                    }
+                }
+
+                if (!errorMsg.isNullOrBlank()) {
+                    Text(errorMsg.orEmpty(), color = ErrorText, fontSize = 12.sp)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !busy,
+                onClick = {
+                    errorMsg = null
+                    if (isEditTab) {
+                        val url = sourceDataUrl
+                        if (url == null) {
+                            errorMsg = "Select an image first."
+                            return@Button
+                        }
+                        onEdit(prompt, url, sourceMime, size) { err ->
+                            if (err == null) onDismiss() else errorMsg = err
+                        }
+                    } else {
+                        onGenerate(prompt, size) { err ->
+                            if (err == null) onDismiss() else errorMsg = err
+                        }
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = NeonGreen, contentColor = Color(0xFF06120A))
+            ) {
+                Text(if (busy) "Working…" else if (isEditTab) "Apply Edit" else "Generate")
+            }
+        },
+        dismissButton = {
+            TextButton(enabled = !busy, onClick = onDismiss) {
+                Text("Cancel", color = InkMuted)
+            }
+        }
+    )
+}
+
+@Composable
+private fun VoiceConversationDialog(
+    voiceState: VoiceState,
+    voiceError: String?,
+    voiceLanguage: VoiceLanguage,
+    voiceAvailable: Boolean,
+    userTranscript: String,
+    assistantTranscript: String,
+    onChangeLanguage: (VoiceLanguage) -> Unit,
+    onStart: () -> Unit,
+    onInterrupt: () -> Unit,
+    onStop: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val isActive = voiceState == VoiceState.CONNECTING || voiceState == VoiceState.LISTENING || voiceState == VoiceState.SPEAKING
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Charcoal,
+        titleContentColor = InkLight,
+        title = { Text("Voice Conversation", fontWeight = FontWeight.SemiBold) },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Obsidian)
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    VoiceLanguage.entries.forEach { lang ->
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (voiceLanguage == lang) NeonGreen else Color.Transparent)
+                                .clickable(enabled = !isActive) { onChangeLanguage(lang) }
+                                .padding(vertical = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = lang.label,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (voiceLanguage == lang) Color(0xFF06120A) else InkMuted
+                            )
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(74.dp)
+                        .clip(CircleShape)
+                        .background(if (isActive) NeonGreenSoft else Obsidian)
+                        .border(1.5.dp, if (isActive) NeonGreen else HairlineStrong, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Mic,
+                        contentDescription = null,
+                        tint = if (isActive) NeonGreenBright else InkMuted,
+                        modifier = Modifier.size(34.dp)
+                    )
+                }
+
+                Text(voiceState.label, color = InkLight, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+
+                if (!voiceAvailable && voiceState == VoiceState.IDLE) {
+                    Text(
+                        text = "Requires OPENAI_API_KEY configured on the REMAXai server. No permanent keys are stored in this app.",
+                        color = WarningText,
+                        fontSize = 11.5.sp,
+                        textAlign = TextAlign.Center
+                    )
+                }
+
+                if (!voiceError.isNullOrBlank()) {
+                    Text(voiceError, color = ErrorText, fontSize = 12.sp, textAlign = TextAlign.Center)
+                }
+
+                if (userTranscript.isNotBlank() || assistantTranscript.isNotBlank()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 120.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Obsidian)
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (userTranscript.isNotBlank()) {
+                            Text("You: $userTranscript", fontSize = 11.5.sp, color = InkMuted)
+                        }
+                        if (assistantTranscript.isNotBlank()) {
+                            Text("REMAXai: $assistantTranscript", fontSize = 11.5.sp, color = NeonGreenBright)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (!isActive) {
+                Button(
+                    onClick = onStart,
+                    colors = ButtonDefaults.buttonColors(containerColor = NeonGreen, contentColor = Color(0xFF06120A))
+                ) {
+                    Text("Start")
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onInterrupt, enabled = voiceState == VoiceState.SPEAKING) {
+                        Icon(Icons.Rounded.VolumeOff, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Interrupt", fontSize = 12.sp)
+                    }
+                    Button(
+                        onClick = onStop,
+                        colors = ButtonDefaults.buttonColors(containerColor = ErrorBorder, contentColor = InkLight)
+                    ) {
+                        Text("Stop")
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = InkMuted)
+            }
+        }
+    )
 }
 
 @Composable
 private fun WelcomeEmptyState(
     serverKeyMissing: Boolean,
+    activeMode: IntelligenceMode,
+    researchReady: Boolean,
     isGenerating: Boolean,
-    onPickStarter: (String, Boolean) -> Unit
+    onPickStarter: (String, Boolean, IntelligenceMode) -> Unit
 ) {
     LazyColumn(
         modifier = Modifier
@@ -614,31 +1105,23 @@ private fun WelcomeEmptyState(
                 modifier = Modifier
                     .size(72.dp)
                     .clip(RoundedCornerShape(22.dp))
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(NeonGreen.copy(alpha = 0.22f), Color.Transparent)
-                        )
-                    ),
+                    .background(Brush.radialGradient(colors = listOf(NeonGreen.copy(alpha = 0.22f), Color.Transparent))),
                 contentAlignment = Alignment.Center
             ) {
                 RemaxBrandMark(size = 50.dp)
             }
             Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                text = "How can I help today?",
-                style = MaterialTheme.typography.headlineLarge,
-                textAlign = TextAlign.Center
-            )
+            Text("How can I help today?", style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center)
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Ask questions, analyze attached text or code, and toggle Web Search for cited research.",
+                text = "REMAXai — fast answers, careful thinking, cited deep research, image creation, and live voice.",
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.widthIn(max = 380.dp)
             )
         }
 
-        if (serverKeyMissing) {
+        if (serverKeyMissing || (activeMode == IntelligenceMode.DEEP_RESEARCH && !researchReady)) {
             item {
                 Spacer(modifier = Modifier.height(18.dp))
                 Row(
@@ -651,14 +1134,13 @@ private fun WelcomeEmptyState(
                     verticalAlignment = Alignment.Top,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.WarningAmber,
-                        contentDescription = null,
-                        tint = WarningText,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = WarningText, modifier = Modifier.size(18.dp))
                     Text(
-                        text = "Live responses require GEMINI_API_KEY configured on the REMAXai server. Keys are never stored in this APK.",
+                        text = if (activeMode == IntelligenceMode.DEEP_RESEARCH && !researchReady) {
+                            "Deep Research requires OPENAI_API_KEY configured on the REMAXai server."
+                        } else {
+                            "Server AI credentials are not configured yet. Add OPENAI_API_KEY on the server."
+                        },
                         color = WarningText,
                         fontSize = 12.5.sp,
                         lineHeight = 18.sp
@@ -671,11 +1153,9 @@ private fun WelcomeEmptyState(
 
         items(QUICK_STARTERS) { starter ->
             val icon = when {
-                starter.webSearch -> Icons.Rounded.Public
-                starter.title.contains("Code", ignoreCase = true) ||
-                    starter.title.contains("Debug", ignoreCase = true) -> Icons.Rounded.Code
-                starter.title.contains("Plan", ignoreCase = true) ||
-                    starter.title.contains("Explain", ignoreCase = true) -> Icons.Rounded.Lightbulb
+                starter.mode == IntelligenceMode.DEEP_RESEARCH -> Icons.Rounded.Public
+                starter.title.contains("Kotlin", ignoreCase = true) -> Icons.Rounded.Code
+                starter.mode == IntelligenceMode.THINK -> Icons.Rounded.Lightbulb
                 else -> Icons.Rounded.AutoAwesome
             }
             Row(
@@ -686,7 +1166,7 @@ private fun WelcomeEmptyState(
                     .background(Charcoal)
                     .border(1.dp, Hairline, RoundedCornerShape(18.dp))
                     .clickable(enabled = !isGenerating) {
-                        onPickStarter(starter.prompt, starter.webSearch)
+                        onPickStarter(starter.prompt, starter.webSearch, starter.mode)
                     }
                     .padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -696,32 +1176,27 @@ private fun WelcomeEmptyState(
                     modifier = Modifier
                         .size(38.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(if (starter.webSearch) NeonGreenSoft else SurfaceDark),
+                        .background(if (starter.mode == IntelligenceMode.DEEP_RESEARCH) NeonGreenSoft else SurfaceDark),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = if (starter.webSearch) NeonGreen else InkMuted,
+                        tint = if (starter.mode == IntelligenceMode.DEEP_RESEARCH) NeonGreen else InkMuted,
                         modifier = Modifier.size(19.dp)
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = starter.title,
-                        fontSize = 14.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = InkLight
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(starter.title, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = InkLight)
+                        Text(starter.mode.shortLabel, fontSize = 11.sp, color = InkSubtle)
+                    }
                     Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = starter.prompt,
-                        fontSize = 12.5.sp,
-                        lineHeight = 17.sp,
-                        color = InkMuted,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Text(starter.prompt, fontSize = 12.5.sp, lineHeight = 17.sp, color = InkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -729,26 +1204,42 @@ private fun WelcomeEmptyState(
 }
 
 @Composable
-private fun UserMessageBubble(content: String) {
-    Box(
-        modifier = Modifier.fillMaxWidth(),
-        contentAlignment = Alignment.CenterEnd
-    ) {
-        Text(
-            text = content,
-            fontSize = 15.sp,
-            lineHeight = 22.sp,
-            color = InkLight,
+private fun UserMessageBubble(msg: ChatMessage) {
+    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        Column(
             modifier = Modifier
                 .widthIn(max = 320.dp)
                 .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp))
                 .background(UserBubbleBg)
-                .border(
-                    1.dp,
-                    NeonGreen.copy(alpha = 0.22f),
-                    RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
-                )
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .border(1.dp, NeonGreen.copy(alpha = 0.22f), RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp))
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            msg.image?.let { img ->
+                MessageBitmapView(dataUrl = img.dataUrl, maxHeight = 180)
+            }
+            if (msg.content.isNotBlank()) {
+                Text(msg.content, fontSize = 15.sp, lineHeight = 22.sp, color = InkLight)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MessageBitmapView(dataUrl: String, maxHeight: Int = 280) {
+    val bitmap by produceState<Bitmap?>(initialValue = null, key1 = dataUrl) {
+        value = withContext(Dispatchers.IO) { decodeDataUrlBitmap(dataUrl) }
+    }
+    val current = bitmap
+    if (current != null) {
+        Image(
+            bitmap = current.asImageBitmap(),
+            contentDescription = "REMAXai image",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = maxHeight.dp)
+                .clip(RoundedCornerShape(12.dp))
         )
     }
 }
@@ -759,8 +1250,12 @@ private fun AssistantMessageRow(
     isStreaming: Boolean,
     isLatestAssistant: Boolean,
     isGenerating: Boolean,
-    onRegenerate: (Boolean?) -> Unit
+    onRegenerate: (Boolean?) -> Unit,
+    onEditImage: (ChatImageData) -> Unit,
+    onShowMessage: (String) -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
 
@@ -783,20 +1278,10 @@ private fun AssistantMessageRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(
-                    text = "REMAXai",
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = InkLight
-                )
+                Text("REMAXai", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = InkLight)
                 Text("·", color = InkSubtle, fontSize = 12.sp)
-                Text(
-                    text = message.model.shortName,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
-                    color = InkSubtle
-                )
-                if (message.webSearch) {
+                Text(message.mode.label, fontSize = 11.sp, color = InkSubtle)
+                if (message.webSearch && message.mode != IntelligenceMode.DEEP_RESEARCH) {
                     Text("·", color = InkSubtle, fontSize = 12.sp)
                     Text("Web", fontSize = 11.sp, color = NeonGreenBright, fontWeight = FontWeight.Medium)
                 }
@@ -815,22 +1300,9 @@ private fun AssistantMessageRow(
                             .padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.Top,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.WarningAmber,
-                                contentDescription = null,
-                                tint = ErrorText,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = message.error.message,
-                                color = ErrorText,
-                                fontSize = 13.5.sp,
-                                lineHeight = 20.sp
-                            )
+                        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = ErrorText, modifier = Modifier.size(18.dp))
+                            Text(message.error.message, color = ErrorText, fontSize = 13.5.sp, lineHeight = 20.sp)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (message.error.retryable) {
@@ -840,12 +1312,7 @@ private fun AssistantMessageRow(
                                     shape = RoundedCornerShape(10.dp),
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Refresh,
-                                        contentDescription = null,
-                                        tint = ErrorText,
-                                        modifier = Modifier.size(14.dp)
-                                    )
+                                    Icon(Icons.Rounded.Refresh, contentDescription = null, tint = ErrorText, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text("Retry", color = ErrorText, fontSize = 12.sp)
                                 }
@@ -855,10 +1322,7 @@ private fun AssistantMessageRow(
                                     onClick = { onRegenerate(false) },
                                     enabled = !isGenerating,
                                     shape = RoundedCornerShape(10.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = NeonGreenSoft,
-                                        contentColor = NeonGreenBright
-                                    ),
+                                    colors = ButtonDefaults.buttonColors(containerColor = NeonGreenSoft, contentColor = NeonGreenBright),
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                                 ) {
                                     Text("Retry without Web", fontSize = 12.sp)
@@ -867,27 +1331,83 @@ private fun AssistantMessageRow(
                         }
                     }
                 }
-                isStreaming && message.content.isEmpty() -> {
-                    TypingIndicator(isSearching = message.webSearch)
+                isStreaming && message.content.isEmpty() && message.image == null -> {
+                    TypingIndicator(
+                        statusText = message.researchStatus ?: when (message.mode) {
+                            IntelligenceMode.DEEP_RESEARCH -> "Planning research report…"
+                            IntelligenceMode.THINK -> "Analyzing carefully…"
+                            IntelligenceMode.QUICK -> if (message.webSearch) "Searching the web…" else "Thinking…"
+                        }
+                    )
                 }
                 else -> {
-                    MarkdownText(markdown = message.content)
-                    if (isStreaming) {
-                        StreamingPulseCursor()
+                    message.image?.let { img ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Charcoal)
+                                .border(1.dp, HairlineStrong, RoundedCornerShape(16.dp))
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            MessageBitmapView(dataUrl = img.dataUrl)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { onEditImage(img) },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Edit", fontSize = 11.5.sp)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        scope.launch {
+                                            val ok = withContext(Dispatchers.IO) { saveImageToGallery(context, img) }
+                                            onShowMessage(if (ok) "Image saved" else "Could not save image")
+                                        }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Save", fontSize = 11.5.sp)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        if (!shareImage(context, img)) {
+                                            onShowMessage("Could not share image")
+                                        }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Share", fontSize = 11.5.sp)
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
                     }
+                    if (message.content.isNotBlank()) {
+                        MarkdownText(markdown = message.content)
+                    }
+                    if (isStreaming) StreamingPulseCursor()
                 }
             }
 
-            // Sources block
             if (!isStreaming && message.error == null && (message.sources.isNotEmpty() || !message.searchMessage.isNullOrBlank())) {
                 Spacer(modifier = Modifier.height(14.dp))
                 HorizontalDivider(color = Hairline)
                 Spacer(modifier = Modifier.height(10.dp))
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(
                         imageVector = Icons.Rounded.Public,
                         contentDescription = null,
@@ -905,24 +1425,17 @@ private fun AssistantMessageRow(
                         color = InkMuted
                     )
                 }
-
                 if (message.sources.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        message.sources.forEach { src ->
-                            SourceCard(src)
-                        }
+                        message.sources.forEach { SourceCard(it) }
                     }
                 }
             }
 
-            // Actions under finished messages
-            if (!isStreaming) {
+            if (!isStreaming && message.image == null) {
                 Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     if (message.error == null && message.content.isNotBlank()) {
                         TextButton(
                             onClick = {
@@ -938,11 +1451,7 @@ private fun AssistantMessageRow(
                                 modifier = Modifier.size(15.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (copied) "Copied" else "Copy",
-                                fontSize = 12.sp,
-                                color = if (copied) NeonGreenBright else InkMuted
-                            )
+                            Text(if (copied) "Copied" else "Copy", fontSize = 12.sp, color = if (copied) NeonGreenBright else InkMuted)
                         }
                     }
                     if (isLatestAssistant) {
@@ -951,18 +1460,9 @@ private fun AssistantMessageRow(
                             enabled = !isGenerating,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Regenerate response",
-                                tint = InkMuted,
-                                modifier = Modifier.size(15.dp)
-                            )
+                            Icon(Icons.Rounded.Refresh, contentDescription = "Regenerate response", tint = InkMuted, modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Regenerate",
-                                fontSize = 12.sp,
-                                color = InkMuted
-                            )
+                            Text("Regenerate", fontSize = 12.sp, color = InkMuted)
                         }
                     }
                 }
@@ -985,23 +1485,13 @@ private fun SourceCard(source: WebSource) {
                     try {
                         uriHandler.openUri(source.url)
                     } catch (_: Exception) {
-                        // Ignore if no browser available
                     }
                 }
             }
             .padding(12.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(NeonGreen)
-            )
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(7.dp).clip(CircleShape).background(NeonGreen))
             Text(
                 text = source.title.ifBlank { source.domain },
                 fontSize = 13.sp,
@@ -1011,33 +1501,14 @@ private fun SourceCard(source: WebSource) {
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            Icon(
-                imageVector = Icons.Rounded.OpenInNew,
-                contentDescription = "Open source",
-                tint = InkSubtle,
-                modifier = Modifier.size(14.dp)
-            )
+            Icon(Icons.Rounded.OpenInNew, contentDescription = "Open source", tint = InkSubtle, modifier = Modifier.size(14.dp))
         }
         if (source.snippet.isNotBlank()) {
             Spacer(modifier = Modifier.height(5.dp))
-            Text(
-                text = source.snippet,
-                fontSize = 12.sp,
-                lineHeight = 17.sp,
-                color = InkMuted,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+            Text(source.snippet, fontSize = 12.sp, lineHeight = 17.sp, color = InkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = source.domain.ifBlank { source.url },
-            fontFamily = FontFamily.Monospace,
-            fontSize = 11.sp,
-            color = InkSubtle,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Text(source.domain.ifBlank { source.url }, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = InkSubtle, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -1051,51 +1522,21 @@ private fun StreamingPulseCursor() {
         label = "cursor_alpha"
     )
     Spacer(modifier = Modifier.height(4.dp))
-    Box(
-        modifier = Modifier
-            .size(width = 8.dp, height = 14.dp)
-            .alpha(alpha)
-            .clip(RoundedCornerShape(3.dp))
-            .background(NeonGreen)
-    )
+    Box(Modifier.size(width = 8.dp, height = 14.dp).alpha(alpha).clip(RoundedCornerShape(3.dp)).background(NeonGreen))
 }
 
 @Composable
-private fun TypingIndicator(isSearching: Boolean) {
+private fun TypingIndicator(statusText: String) {
     val transition = rememberInfiniteTransition(label = "typing")
-    val a1 by transition.animateFloat(
-        initialValue = 0.25f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(550, easing = LinearEasing), RepeatMode.Reverse),
-        label = "d1"
-    )
-    val a2 by transition.animateFloat(
-        initialValue = 0.25f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(550, delayMillis = 150, easing = LinearEasing), RepeatMode.Reverse),
-        label = "d2"
-    )
-    val a3 by transition.animateFloat(
-        initialValue = 0.25f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(550, delayMillis = 300, easing = LinearEasing), RepeatMode.Reverse),
-        label = "d3"
-    )
-
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.padding(vertical = 6.dp)
-    ) {
+    val a1 by transition.animateFloat(0.25f, 1f, infiniteRepeatable(tween(550, easing = LinearEasing), RepeatMode.Reverse), label = "d1")
+    val a2 by transition.animateFloat(0.25f, 1f, infiniteRepeatable(tween(550, delayMillis = 150, easing = LinearEasing), RepeatMode.Reverse), label = "d2")
+    val a3 by transition.animateFloat(0.25f, 1f, infiniteRepeatable(tween(550, delayMillis = 300, easing = LinearEasing), RepeatMode.Reverse), label = "d3")
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 6.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Box(Modifier.size(6.dp).alpha(a1).clip(CircleShape).background(NeonGreen))
             Box(Modifier.size(6.dp).alpha(a2).clip(CircleShape).background(NeonGreen))
             Box(Modifier.size(6.dp).alpha(a3).clip(CircleShape).background(NeonGreen))
         }
-        Text(
-            text = if (isSearching) "Searching the web & thinking…" else "Thinking…",
-            fontSize = 13.sp,
-            color = InkMuted
-        )
+        Text(statusText, fontSize = 13.sp, color = InkMuted)
     }
 }

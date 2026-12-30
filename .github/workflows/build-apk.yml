@@ -204,6 +204,7 @@ jobs:
           SECRET_KEY_ALIAS: ${{ secrets.REMAXAI_KEY_ALIAS }}
           SECRET_KEYSTORE_B64: ${{ secrets.REMAXAI_KEYSTORE_BASE64 }}
           SECRET_GEMINI_KEY: ${{ secrets.GEMINI_API_KEY }}
+          SECRET_OPENAI_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
           touch "$ERROR_LOG"
           python3 - <<'PY'
@@ -216,11 +217,13 @@ jobs:
               "SECRET_KEY_ALIAS",
               "SECRET_KEYSTORE_B64",
               "SECRET_GEMINI_KEY",
+              "SECRET_OPENAI_KEY",
           ):
               val = os.environ.get(env_name, "")
               if val and len(val) >= 3:
                   data = data.replace(val, "[REDACTED]")
           data = re.sub(r"AIza[0-9A-Za-z_\-]{20,}", "[REDACTED_API_KEY]", data)
+          data = re.sub(r"sk-[0-9A-Za-z_\-]{20,}", "[REDACTED_API_KEY]", data)
           data = re.sub(r"gh[pousr]_[0-9A-Za-z]{20,}", "[REDACTED_GH_TOKEN]", data)
           data = re.sub(r"github_pat_[0-9A-Za-z_]{20,}", "[REDACTED_GH_TOKEN]", data)
           open(path, "w", encoding="utf-8").write(data)

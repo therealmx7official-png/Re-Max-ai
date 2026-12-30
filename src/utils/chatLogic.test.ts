@@ -8,12 +8,28 @@ import {
   deleteConversation,
   deriveChatTitle,
   filterConversations,
+  getModeLabel,
+  getModeShortLabel,
+  getModelLabel,
+  getModelShortLabel,
+  isOpenAiModelId,
   isValidEmail,
   isValidExternalUrl,
   parseMarkdownBlocks,
   renameConversation,
 } from './chatLogic';
 import { classifyGeminiError, extractSourcesFromSteps, resolveSearchStatus } from '../../server/gemini';
+import {
+  buildRemaxIdentityInstructions,
+  buildVoiceInstructions,
+  classifyOpenAiError,
+  extractOpenAiSourcesFromResponse,
+  isOpenAiModel,
+  normalizeMode,
+  parseAndValidateImageBase64,
+  validateImageSize,
+} from '../../server/openai';
+import { SlidingWindowRateLimiter } from '../../server/rateLimit';
 
 test('deriveChatTitle trims and truncates cleanly', () => {
   assert.equal(deriveChatTitle('   Hello   world  '), 'Hello world');
@@ -170,4 +186,111 @@ test('classifyGeminiError returns clear actionable error classifications', () =>
 
   const searchErr = classifyGeminiError(new Error('google_search tool not supported'), true);
   assert.equal(searchErr.code, 'SEARCH_UNAVAILABLE');
+});
+
+test('OpenAI model helpers, citation extraction, and error classification work safely', () => {
+  assert.equal(isOpenAiModel('gpt-6-luna'), true);
+  assert.equal(isOpenAiModel('gpt-6.2-sol'), true);
+  assert.equal(isOpenAiModel('gemini-helium'), false);
+  assert.equal(isOpenAiModelId('gpt-6.2-sol'), true);
+  assert.equal(getModelLabel('gpt-6-luna'), 'Fast');
+  assert.equal(getModelShortLabel('gpt-6.2-sol'), 'Advanced');
+  assert.equal(getModelShortLabel('gemini-3.5-flash-lite'), 'Standard');
+  assert.equal(getModeLabel('quick'), 'Quick');
+  assert.equal(getModeLabel('think'), 'Think');
+  assert.equal(getModeLabel('research'), 'Deep Research');
+  assert.equal(getModeShortLabel('research'), 'Research');
+  assert.equal(normalizeMode('invalid'), 'quick');
+  assert.equal(normalizeMode('think'), 'think');
+
+  const sampleText = 'OpenAI Responses API supports built-in web search citations.';
+  const sources = extractOpenAiSourcesFromResponse(
+    {
+      output: [
+        {
+          type: 'message',
+          content: [
+            {
+              type: 'output_text',
+              text: sampleText,
+              annotations: [
+                {
+                  type: 'url_citation',
+                  url: 'https://platform.openai.com/docs/guides/tools-web-search',
+                  title: 'OpenAI Web Search Guide',
+                  start_index: 0,
+                  end_index: 20,
+                },
+                {
+                  type: 'url_citation',
+                  url: 'javascript:alert(1)',
+                  title: 'Unsafe',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+    sampleText
+  );
+  assert.equal(sources.length, 1);
+  assert.equal(sources[0].domain, 'platform.openai.com');
+
+  const authErr = classifyOpenAiError(401, 'Incorrect API key provided', false);
+  assert.equal(authErr.code, 'AUTH_ERROR');
+  assert.equal(authErr.retryable, false);
+
+  const rateErr = classifyOpenAiError(429, 'insufficient_quota', true);
+  assert.equal(rateErr.code, 'RATE_LIMIT');
+  assert.equal(rateErr.retryable, true);
+
+  const timeoutErr = classifyOpenAiError(undefined, 'OpenAI web search timed out', true);
+  assert.equal(timeoutErr.code, 'SEARCH_UNAVAILABLE');
+});
+
+test('REMAXai identity prompt, research structure, and voice instructions follow rules', () => {
+  const quick = buildRemaxIdentityInstructions('balanced', 'quick', false);
+  assert.ok(quick.includes("I'm REMAXai, an AI assistant."));
+  assert.ok(quick.includes('Mode: QUICK.'));
+
+  const think = buildRemaxIdentityInstructions('technical', 'think', false);
+  assert.ok(think.includes('Mode: THINK.'));
+
+  const research = buildRemaxIdentityInstructions('detailed', 'research', true);
+  assert.ok(research.includes('## Research Objective'));
+  assert.ok(research.includes('## Research Plan'));
+  assert.ok(research.includes('## Evidence Comparison'));
+  assert.ok(research.includes('## Conflicting Information'));
+  assert.ok(research.includes('## Source Dates & Recency'));
+  assert.ok(research.includes('## Limitations & Uncertainty'));
+  assert.ok(research.includes('## Final Conclusion'));
+  assert.ok(research.includes('## Sources'));
+
+  const bnVoice = buildVoiceInstructions('bn');
+  assert.ok(bnVoice.includes('Bangla'));
+  assert.ok(bnVoice.includes("I'm REMAXai, an AI assistant."));
+});
+
+test('image upload validation and rate limiter enforce safety bounds', () => {
+  const tinyPng = 'data:image/png;base64,iVBORw0KGgo=';
+  const parsed = parseAndValidateImageBase64(tinyPng);
+  assert.ok(parsed);
+  assert.equal(parsed.mimeType, 'image/png');
+  assert.equal(parsed.extension, 'png');
+
+  assert.equal(parseAndValidateImageBase64('data:image/svg+xml;base64,PHN2Zz4='), null);
+  assert.equal(parseAndValidateImageBase64('data:text/html;base64,PGh0bWw+'), null);
+  assert.equal(parseAndValidateImageBase64('not-base64!!!'), null);
+  assert.equal(validateImageSize('1024x1536'), '1024x1536');
+  assert.equal(validateImageSize('9999x9999'), '1024x1024');
+
+  const limiter = new SlidingWindowRateLimiter();
+  const rule = { windowMs: 1000, maxRequests: 2 };
+  assert.equal(limiter.check('ip1', rule, 100).allowed, true);
+  assert.equal(limiter.check('ip1', rule, 200).allowed, true);
+  const blocked = limiter.check('ip1', rule, 300);
+  assert.equal(blocked.allowed, false);
+  assert.ok(blocked.retryAfterSec >= 1);
+  assert.equal(limiter.check('ip1', rule, 1200).allowed, true);
 });

@@ -10,7 +10,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Call
@@ -32,12 +31,33 @@ private data class ApiMessagePayload(
 @Serializable
 private data class ChatRequestPayload(
     val messages: List<ApiMessagePayload>,
-    val model: String,
+    val mode: String,
     val style: String,
     val webSearch: Boolean
 )
 
+@Serializable
+private data class ImageGenPayload(
+    val prompt: String,
+    val size: String
+)
+
+@Serializable
+private data class ImageEditPayload(
+    val prompt: String,
+    val imageDataUrl: String,
+    val mimeType: String,
+    val size: String
+)
+
+@Serializable
+private data class VoiceSessionPayload(
+    val language: String,
+    val voice: String = "alloy"
+)
+
 sealed interface StreamEvent {
+    data class Status(val stage: String, val message: String) : StreamEvent
     data class Delta(val text: String) : StreamEvent
     data class Done(
         val text: String,
@@ -49,6 +69,11 @@ sealed interface StreamEvent {
     data class Error(val error: ChatErrorInfo) : StreamEvent
 }
 
+data class HealthCheckResult(
+    val status: String,
+    val capabilities: ServerCapabilities = ServerCapabilities()
+)
+
 class RemaxApiClient(
     private val baseUrl: String = BuildConfig.API_BASE_URL.trimEnd('/')
 ) {
@@ -57,8 +82,8 @@ class RemaxApiClient(
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(45, TimeUnit.SECONDS)
-        .writeTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(90, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
     @Volatile
@@ -69,32 +94,162 @@ class RemaxApiClient(
         activeCall = null
     }
 
-    suspend fun checkHealth(): Boolean = checkHealthDetailed() != "KEY_MISSING"
-
-    suspend fun checkHealthDetailed(): String = withContext(Dispatchers.IO) {
+    suspend fun checkHealthDetailed(): HealthCheckResult = withContext(Dispatchers.IO) {
         try {
             val request = Request.Builder()
                 .url("$baseUrl/api/health")
                 .get()
                 .build()
             client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext "UNREACHABLE"
+                if (!response.isSuccessful) {
+                    return@withContext HealthCheckResult("UNREACHABLE")
+                }
                 val body = response.body?.string().orEmpty()
                 val obj = json.parseToJsonElement(body).jsonObject
-                if (obj["geminiConfigured"]?.jsonPrimitive?.booleanOrNull == true) {
-                    "OK"
-                } else {
-                    "KEY_MISSING"
+                val openaiConfigured = obj["openaiConfigured"]?.jsonPrimitive?.booleanOrNull == true
+                val geminiConfigured = obj["geminiConfigured"]?.jsonPrimitive?.booleanOrNull == true
+                val capObj = obj["capabilities"] as? JsonObject
+                val capabilities = ServerCapabilities(
+                    chat = capObj?.get("chat")?.jsonPrimitive?.booleanOrNull ?: (openaiConfigured || geminiConfigured),
+                    research = capObj?.get("research")?.jsonPrimitive?.booleanOrNull ?: openaiConfigured,
+                    imageGeneration = capObj?.get("imageGeneration")?.jsonPrimitive?.booleanOrNull ?: openaiConfigured,
+                    imageEdit = capObj?.get("imageEdit")?.jsonPrimitive?.booleanOrNull ?: openaiConfigured,
+                    voiceRealtime = capObj?.get("voiceRealtime")?.jsonPrimitive?.booleanOrNull ?: openaiConfigured,
+                    openaiConfigured = openaiConfigured,
+                    geminiConfigured = geminiConfigured
+                )
+                val status = when {
+                    openaiConfigured || geminiConfigured -> "OK"
+                    else -> "KEY_MISSING"
                 }
+                HealthCheckResult(status = status, capabilities = capabilities)
             }
         } catch (_: Exception) {
-            "UNREACHABLE"
+            HealthCheckResult("UNREACHABLE")
+        }
+    }
+
+    suspend fun generateImage(
+        prompt: String,
+        size: String = "1024x1024"
+    ): Result<ChatImageData> = withContext(Dispatchers.IO) {
+        try {
+            val bodyJson = json.encodeToString(ImageGenPayload(prompt = prompt, size = size))
+            val request = Request.Builder()
+                .url("$baseUrl/api/images/generate")
+                .post(bodyJson.toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(request).execute().use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    val err = parseHttpError(response.code, raw)
+                    return@withContext Result.failure(IOException(err.message))
+                }
+                val obj = json.parseToJsonElement(raw).jsonObject
+                val dataUrl = obj["dataUrl"]?.jsonPrimitive?.contentOrNull
+                val mime = obj["mimeType"]?.jsonPrimitive?.contentOrNull ?: "image/png"
+                if (dataUrl.isNullOrBlank()) {
+                    return@withContext Result.failure(IOException("No image data returned by server."))
+                }
+                Result.success(
+                    ChatImageData(
+                        dataUrl = dataUrl,
+                        mimeType = mime,
+                        prompt = prompt,
+                        edited = false
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            Result.failure(IOException(e.message ?: "Unable to generate image right now."))
+        }
+    }
+
+    suspend fun editImage(
+        prompt: String,
+        imageDataUrl: String,
+        mimeType: String,
+        size: String = "1024x1024"
+    ): Result<ChatImageData> = withContext(Dispatchers.IO) {
+        try {
+            val bodyJson = json.encodeToString(
+                ImageEditPayload(
+                    prompt = prompt,
+                    imageDataUrl = imageDataUrl,
+                    mimeType = mimeType,
+                    size = size
+                )
+            )
+            val request = Request.Builder()
+                .url("$baseUrl/api/images/edit")
+                .post(bodyJson.toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(request).execute().use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    val err = parseHttpError(response.code, raw)
+                    return@withContext Result.failure(IOException(err.message))
+                }
+                val obj = json.parseToJsonElement(raw).jsonObject
+                val dataUrl = obj["dataUrl"]?.jsonPrimitive?.contentOrNull
+                val mime = obj["mimeType"]?.jsonPrimitive?.contentOrNull ?: "image/png"
+                if (dataUrl.isNullOrBlank()) {
+                    return@withContext Result.failure(IOException("No edited image returned by server."))
+                }
+                Result.success(
+                    ChatImageData(
+                        dataUrl = dataUrl,
+                        mimeType = mime,
+                        prompt = prompt,
+                        edited = true
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            Result.failure(IOException(e.message ?: "Unable to edit image right now."))
+        }
+    }
+
+    suspend fun createVoiceSession(
+        language: VoiceLanguage
+    ): Result<VoiceSessionInfo> = withContext(Dispatchers.IO) {
+        try {
+            val bodyJson = json.encodeToString(VoiceSessionPayload(language = language.apiValue))
+            val request = Request.Builder()
+                .url("$baseUrl/api/voice/session")
+                .post(bodyJson.toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(request).execute().use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    val err = parseHttpError(response.code, raw)
+                    return@withContext Result.failure(IOException(err.message))
+                }
+                val obj = json.parseToJsonElement(raw).jsonObject
+                val secret = obj["clientSecret"]?.jsonPrimitive?.contentOrNull
+                val wsUrl = obj["websocketUrl"]?.jsonPrimitive?.contentOrNull
+                val model = obj["model"]?.jsonPrimitive?.contentOrNull ?: "gpt-realtime"
+                if (secret.isNullOrBlank() || wsUrl.isNullOrBlank()) {
+                    return@withContext Result.failure(IOException("Voice session credentials unavailable."))
+                }
+                Result.success(
+                    VoiceSessionInfo(
+                        clientSecret = secret,
+                        websocketUrl = wsUrl,
+                        model = model,
+                        language = language.apiValue,
+                        voice = obj["voice"]?.jsonPrimitive?.contentOrNull ?: "alloy"
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            Result.failure(IOException(e.message ?: "Could not start voice session."))
         }
     }
 
     suspend fun streamChat(
         history: List<ChatMessage>,
-        model: RemaxModel,
+        mode: IntelligenceMode,
         style: ResponseStyle,
         webSearch: Boolean,
         onEvent: (StreamEvent) -> Unit
@@ -123,17 +278,23 @@ class RemaxApiClient(
             return@withContext
         }
 
+        val endpoint = if (mode == IntelligenceMode.DEEP_RESEARCH) {
+            "$baseUrl/api/research"
+        } else {
+            "$baseUrl/api/chat"
+        }
+
         val requestJson = json.encodeToString(
             ChatRequestPayload(
                 messages = payloadMessages,
-                model = model.apiId,
+                mode = mode.apiValue,
                 style = style.apiValue,
-                webSearch = webSearch
+                webSearch = webSearch || mode == IntelligenceMode.DEEP_RESEARCH
             )
         )
 
         val request = Request.Builder()
-            .url("$baseUrl/api/chat")
+            .url(endpoint)
             .post(requestJson.toRequestBody(jsonMediaType))
             .header("Accept", "text/event-stream")
             .header("Cache-Control", "no-cache")
@@ -173,6 +334,13 @@ class RemaxApiClient(
                     }
 
                     when (currentEvent) {
+                        "status" -> {
+                            val stage = obj["stage"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            val msg = obj["message"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            if (msg.isNotEmpty()) {
+                                onEvent(StreamEvent.Status(stage, msg))
+                            }
+                        }
                         "delta" -> {
                             val chunk = obj["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
                             if (chunk.isNotEmpty()) {
@@ -192,7 +360,7 @@ class RemaxApiClient(
                             onEvent(
                                 StreamEvent.Done(
                                     text = finalText,
-                                    model = obj["model"]?.jsonPrimitive?.contentOrNull ?: model.apiId,
+                                    model = obj["model"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                                     sources = sources,
                                     searchStatus = searchStatus,
                                     searchMessage = searchMsg
@@ -249,9 +417,9 @@ class RemaxApiClient(
                     retryable = true
                 )
                 is SocketTimeoutException -> ChatErrorInfo(
-                    code = if (webSearch) "SEARCH_UNAVAILABLE" else "NETWORK_ERROR",
-                    message = if (webSearch) {
-                        "Live web search timed out or is unavailable right now. Retry without Web Search for a direct response."
+                    code = if (webSearch || mode == IntelligenceMode.DEEP_RESEARCH) "SEARCH_UNAVAILABLE" else "NETWORK_ERROR",
+                    message = if (webSearch || mode == IntelligenceMode.DEEP_RESEARCH) {
+                        "Research or web search timed out. Try narrowing your prompt or retrying without Web Search."
                     } else {
                         "Connection to REMAXai timed out. Please try again."
                     },
@@ -282,8 +450,8 @@ class RemaxApiClient(
             ChatErrorInfo(
                 code = "HTTP_$statusCode",
                 message = when (statusCode) {
-                    429 -> "Free-tier API usage limit reached. Please wait a moment and try again."
-                    503 -> "The REMAXai backend is temporarily unavailable. Check server settings or retry."
+                    429 -> "Usage limit reached. Please wait a moment and try again."
+                    503 -> "This feature is unavailable on the server right now. Check server configuration."
                     else -> "Unable to reach REMAXai (HTTP $statusCode). Please retry."
                 },
                 retryable = statusCode >= 500 || statusCode == 429

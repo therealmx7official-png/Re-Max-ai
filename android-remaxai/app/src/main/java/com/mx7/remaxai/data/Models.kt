@@ -26,6 +26,42 @@ enum class SearchStatus(val apiValue: String) {
 }
 
 @Serializable
+enum class IntelligenceMode(
+    val apiValue: String,
+    val label: String,
+    val shortLabel: String,
+    val description: String
+) {
+    QUICK(
+        apiValue = "quick",
+        label = "Quick",
+        shortLabel = "Quick",
+        description = "Fast, concise answers with minimal filler."
+    ),
+    THINK(
+        apiValue = "think",
+        label = "Think",
+        shortLabel = "Think",
+        description = "Careful step-by-step analysis for complex tasks."
+    ),
+    DEEP_RESEARCH(
+        apiValue = "research",
+        label = "Deep Research",
+        shortLabel = "Research",
+        description = "Multi-source web research report with clickable citations."
+    )
+}
+
+@Serializable
+enum class VoiceLanguage(
+    val apiValue: String,
+    val label: String
+) {
+    ENGLISH("en", "English"),
+    BANGLA("bn", "বাংলা (Bangla)")
+}
+
+@Serializable
 enum class RemaxModel(
     val apiId: String,
     val displayName: String,
@@ -34,18 +70,18 @@ enum class RemaxModel(
     val description: String
 ) {
     FLASH_LITE(
-        apiId = "gemini-3.5-flash-lite",
-        displayName = "Gemini 3.5 Flash Lite",
-        shortName = "Lite",
-        tierLabel = "Recommended · Fast free-tier",
-        description = "Fast streaming replies, multi-turn context, and lower quota usage."
+        apiId = "gpt-6-luna",
+        displayName = "Fast",
+        shortName = "Fast",
+        tierLabel = "Balanced speed",
+        description = "Fast streaming replies and low resource usage."
     ),
     HELIUM(
-        apiId = "gemini-helium",
-        displayName = "Gemini Helium",
-        shortName = "Helium",
-        tierLabel = "Free-tier reasoning",
-        description = "Deeper reasoning for complex problems; slower than Flash Lite."
+        apiId = "gpt-6.2-sol",
+        displayName = "Advanced",
+        shortName = "Advanced",
+        tierLabel = "Deeper analysis",
+        description = "Stronger reasoning for complex technical problems."
     )
 }
 
@@ -78,6 +114,34 @@ data class WebSource(
 )
 
 @Serializable
+data class ChatImageData(
+    val dataUrl: String,
+    val mimeType: String = "image/png",
+    val prompt: String = "",
+    val edited: Boolean = false
+)
+
+@Serializable
+data class ServerCapabilities(
+    val chat: Boolean = false,
+    val research: Boolean = false,
+    val imageGeneration: Boolean = false,
+    val imageEdit: Boolean = false,
+    val voiceRealtime: Boolean = false,
+    val openaiConfigured: Boolean = false,
+    val geminiConfigured: Boolean = false
+)
+
+@Serializable
+data class VoiceSessionInfo(
+    val clientSecret: String,
+    val websocketUrl: String,
+    val model: String,
+    val language: String,
+    val voice: String = "alloy"
+)
+
+@Serializable
 data class ChatErrorInfo(
     val code: String = "SERVER_ERROR",
     val message: String = "",
@@ -91,10 +155,13 @@ data class ChatMessage(
     val content: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val model: RemaxModel = RemaxModel.FLASH_LITE,
+    val mode: IntelligenceMode = IntelligenceMode.QUICK,
     val webSearch: Boolean = false,
     val sources: List<WebSource> = emptyList(),
     val searchStatus: SearchStatus = SearchStatus.OFF,
     val searchMessage: String? = null,
+    val researchStatus: String? = null,
+    val image: ChatImageData? = null,
     val error: ChatErrorInfo? = null
 )
 
@@ -105,7 +172,8 @@ data class ChatConversation(
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val messages: List<ChatMessage> = emptyList(),
-    val webSearchEnabled: Boolean = false
+    val webSearchEnabled: Boolean = false,
+    val mode: IntelligenceMode = IntelligenceMode.QUICK
 )
 
 @Serializable
@@ -117,6 +185,8 @@ data class UserProfile(
 @Serializable
 data class UserPreferences(
     val model: RemaxModel = RemaxModel.FLASH_LITE,
+    val mode: IntelligenceMode = IntelligenceMode.QUICK,
+    val voiceLanguage: VoiceLanguage = VoiceLanguage.ENGLISH,
     val responseStyle: ResponseStyle = ResponseStyle.BALANCED,
     val defaultWebSearch: Boolean = false,
     val waitlistJoined: Boolean = false,
@@ -145,8 +215,8 @@ val EXPLORE_PROMPTS = listOf(
         id = "exp-1",
         category = "Research",
         title = "Latest AI Model Benchmarks",
-        description = "Compare recent open-weight and hosted model announcements with web sources.",
-        prompt = "Summarize the most notable AI model releases and benchmarks recently with verified sources.",
+        description = "Compare recent model releases with verified web citations and dates.",
+        prompt = "Summarize the most notable AI model releases and benchmarks recently with verified sources, dates, and conflicting claims.",
         recommendedSearch = true
     ),
     ExplorePrompt(
@@ -194,28 +264,33 @@ val EXPLORE_PROMPTS = listOf(
 data class QuickStarter(
     val title: String,
     val prompt: String,
-    val webSearch: Boolean
+    val webSearch: Boolean,
+    val mode: IntelligenceMode = IntelligenceMode.QUICK
 )
 
 val QUICK_STARTERS = listOf(
     QuickStarter(
-        title = "Summarize recent tech news",
-        prompt = "What are the biggest developer and AI platform updates recently?",
-        webSearch = true
+        title = "Research a current topic",
+        prompt = "What are the biggest developer and Android platform updates recently?",
+        webSearch = true,
+        mode = IntelligenceMode.DEEP_RESEARCH
     ),
     QuickStarter(
         title = "Write clean Kotlin",
         prompt = "Write a reusable Jetpack Compose debounced search bar with clean state handling.",
-        webSearch = false
+        webSearch = false,
+        mode = IntelligenceMode.QUICK
     ),
     QuickStarter(
-        title = "Explain a concept",
-        prompt = "Explain how Server-Sent Events (SSE) compare to WebSockets for streaming AI chat responses.",
-        webSearch = false
+        title = "Break down a concept",
+        prompt = "Compare SSE vs WebSockets vs WebRTC for real-time AI assistant apps.",
+        webSearch = false,
+        mode = IntelligenceMode.THINK
     ),
     QuickStarter(
         title = "Plan an MVP launch",
         prompt = "Create a focused 4-week launch checklist for an indie Android SaaS app on a small budget.",
-        webSearch = false
+        webSearch = false,
+        mode = IntelligenceMode.THINK
     )
 )
