@@ -63,18 +63,18 @@ export function SettingsView({
           <h1 className="font-display text-3xl font-bold tracking-tight text-[#F5F9F7]">
             Settings
           </h1>
-          <p className="mt-2 text-[15px] text-[#9AA7A0]">
+          <p className="mt-2 text-[15px] text-[#A1ACA4]">
             Customize your default intelligence mode, voice language, response style, and local chat history.
           </p>
         </div>
 
         {/* Intelligence Mode Selection */}
-        <section className="space-y-3 border-t border-white/8 pt-6">
+        <section className="space-y-3 border-t border-[#27332B] pt-6">
           <div>
-            <h2 className="font-display text-lg font-semibold text-[#F1F5F3]">
+            <h2 className="font-display text-lg font-semibold text-[#F5F7F4]">
               Default Intelligence Mode
             </h2>
-            <p className="mt-1 text-sm text-[#9AA7A0]">
+            <p className="mt-1 text-sm text-[#A1ACA4]">
               You can switch modes anytime directly above the chat composer.
             </p>
           </div>
@@ -89,17 +89,17 @@ export function SettingsView({
                   aria-pressed={selected}
                   className={`flex flex-col rounded-2xl border p-4 text-left transition-colors cursor-pointer ${
                     selected
-                      ? 'border-[#22E56B]/60 bg-[#22E56B]/8'
-                      : 'border-white/8 bg-[#121614] hover:border-white/16'
+                      ? 'border-[#B7FF45]/60 bg-[#B7FF45]/8'
+                      : 'border-[#27332B] bg-[#101512] hover:border-white/16'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-display text-[15px] font-semibold text-[#F1F5F3]">
+                    <span className="font-display text-[15px] font-semibold text-[#F5F7F4]">
                       {m.label}
                     </span>
-                    {selected && <Check className="h-4 w-4 text-[#22E56B]" />}
+                    {selected && <Check className="h-4 w-4 text-[#B7FF45]" />}
                   </div>
-                  <p className="mt-2 text-xs leading-relaxed text-[#9AA7A0]">
+                  <p className="mt-2 text-xs leading-relaxed text-[#A1ACA4]">
                     {m.description}
                   </p>
                 </button>
@@ -109,12 +109,12 @@ export function SettingsView({
         </section>
 
         {/* Voice Language */}
-        <section className="space-y-3 border-t border-white/8 pt-6">
+        <section className="space-y-3 border-t border-[#27332B] pt-6">
           <div>
-            <h2 className="font-display text-lg font-semibold text-[#F1F5F3]">
+            <h2 className="font-display text-lg font-semibold text-[#F5F7F4]">
               Voice Language
             </h2>
-            <p className="mt-1 text-sm text-[#9AA7A0]">
+            <p className="mt-1 text-sm text-[#A1ACA4]">
               Default spoken language for live voice conversations.
             </p>
           </div>
@@ -132,12 +132,12 @@ export function SettingsView({
                   aria-pressed={selected}
                   className={`flex items-center justify-between rounded-xl border px-4 py-3 text-sm font-medium transition-colors cursor-pointer ${
                     selected
-                      ? 'border-[#22E56B]/60 bg-[#22E56B]/8 text-[#F1F5F3]'
-                      : 'border-white/8 bg-[#121614] text-[#9AA7A0] hover:border-white/16'
+                      ? 'border-[#B7FF45]/60 bg-[#B7FF45]/8 text-[#F5F7F4]'
+                      : 'border-[#27332B] bg-[#101512] text-[#A1ACA4] hover:border-white/16'
                   }`}
                 >
                   <span>{lang.label}</span>
-                  {selected && <Check className="h-4 w-4 text-[#22E56B]" />}
+                  {selected && <Check className="h-4 w-4 text-[#B7FF45]" />}
                 </button>
               );
             })}
@@ -145,12 +145,12 @@ export function SettingsView({
         </section>
 
         {/* Response Style */}
-        <section className="space-y-3 border-t border-white/8 pt-6">
+        <section className="space-y-3 border-t border-[#27332B] pt-6">
           <div>
-            <h2 className="font-display text-lg font-semibold text-[#F1F5F3]">
+            <h2 className="font-display text-lg font-semibold text-[#F5F7F4]">
               Response Style
             </h2>
-            <p className="mt-1 text-sm text-[#9AA7A0]">
+            <p className="mt-1 text-sm text-[#A1ACA4]">
               Adjust how REMAXai structures written answers across conversations.
             </p>
           </div>
@@ -165,19 +165,19 @@ export function SettingsView({
                   aria-pressed={selected}
                   className={`flex items-start justify-between gap-3 rounded-xl border px-4 py-3 text-left transition-colors cursor-pointer ${
                     selected
-                      ? 'border-[#22E56B]/60 bg-[#22E56B]/8'
-                      : 'border-white/8 bg-[#121614] hover:border-white/16'
+                      ? 'border-[#B7FF45]/60 bg-[#B7FF45]/8'
+                      : 'border-[#27332B] bg-[#101512] hover:border-white/16'
                   }`}
                 >
                   <div>
-                    <span className="block text-sm font-medium text-[#F1F5F3]">
+                    <span className="block text-sm font-medium text-[#F5F7F4]">
                       {style.label}
                     </span>
-                    <span className="mt-0.5 block text-xs text-[#8D9B93]">
+                    <span className="mt-0.5 block text-xs text-[#A1ACA4]">
                       {style.description}
                     </span>
                   </div>
-                  {selected && <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#22E56B]" />}
+                  {selected && <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#B7FF45]" />}
                 </button>
               );
             })}
@@ -185,15 +185,15 @@ export function SettingsView({
         </section>
 
         {/* Web Research Default */}
-        <section className="border-t border-white/8 pt-6">
-          <div className="flex items-center justify-between gap-4 rounded-2xl border border-white/8 bg-[#121614] p-4">
+        <section className="border-t border-[#27332B] pt-6">
+          <div className="flex items-center justify-between gap-4 rounded-2xl border border-[#27332B] bg-[#101512] p-4">
             <div className="flex items-start gap-3">
-              <Globe className="mt-0.5 h-5 w-5 shrink-0 text-[#22E56B]" />
+              <Globe className="mt-0.5 h-5 w-5 shrink-0 text-[#B7FF45]" />
               <div>
-                <h2 className="text-sm font-semibold text-[#F1F5F3]">
+                <h2 className="text-sm font-semibold text-[#F5F7F4]">
                   Enable Web Search by default for new chats
                 </h2>
-                <p className="mt-1 text-xs leading-relaxed text-[#9AA7A0]">
+                <p className="mt-1 text-xs leading-relaxed text-[#A1ACA4]">
                   Deep Research always runs multi-source web verification when explicitly selected.
                 </p>
               </div>
@@ -208,15 +208,15 @@ export function SettingsView({
               }
               className={`relative h-7 w-12 shrink-0 rounded-full border transition-colors cursor-pointer ${
                 preferences.defaultWebSearch
-                  ? 'border-[#22E56B] bg-[#22E56B]'
+                  ? 'border-[#B7FF45] bg-[#B7FF45]'
                   : 'border-white/15 bg-[#1B221E]'
               }`}
             >
               <span
                 className={`block h-5 w-5 rounded-full transition-transform ${
                   preferences.defaultWebSearch
-                    ? 'translate-x-5.5 bg-[#06120A]'
-                    : 'translate-x-1 bg-[#9AA7A0]'
+                    ? 'translate-x-5.5 bg-[#090B0A]'
+                    : 'translate-x-1 bg-[#A1ACA4]'
                 }`}
               />
             </button>
@@ -224,10 +224,10 @@ export function SettingsView({
         </section>
 
         {/* Capabilities & Cost Control */}
-        <section className="border-t border-white/8 pt-6">
-          <div className="rounded-2xl border border-white/10 bg-[#121614] p-5 space-y-3">
-            <div className="flex items-center gap-2 text-[#F1F5F3]">
-              <Info className="h-4 w-4 text-[#22E56B]" />
+        <section className="border-t border-[#27332B] pt-6">
+          <div className="rounded-2xl border border-[#27332B] bg-[#101512] p-5 space-y-3">
+            <div className="flex items-center gap-2 text-[#F5F7F4]">
+              <Info className="h-4 w-4 text-[#B7FF45]" />
               <h2 className="font-display text-[15px] font-semibold">
                 Feature Availability &amp; Free-First Limits
               </h2>
@@ -243,23 +243,23 @@ export function SettingsView({
                 ].map((item) => (
                   <div
                     key={item.label}
-                    className="rounded-lg border border-white/8 bg-[#0C0F0E] px-3 py-2"
+                    className="rounded-lg border border-[#27332B] bg-[#0C0F0E] px-3 py-2"
                   >
                     <div className="font-medium text-[#E8EEEC]">{item.label}</div>
-                    <div className={item.ok ? 'text-[#49F287]' : 'text-amber-300'}>
+                    <div className={item.ok ? 'text-[#C8FF6B]' : 'text-amber-300'}>
                       {item.ok ? 'Ready' : 'Needs OPENAI_API_KEY'}
                     </div>
                   </div>
                 ))}
               </div>
             )}
-            <p className="text-xs leading-relaxed text-[#9AA7A0]">
+            <p className="text-xs leading-relaxed text-[#A1ACA4]">
               All permanent API credentials remain exclusively on the backend server—never stored in your browser or Android APK. Rate limits protect usage from accidental spikes; paid billing is never activated automatically.
             </p>
             <button
               type="button"
               onClick={onOpenSubscription}
-              className="text-xs font-medium text-[#49F287] hover:underline cursor-pointer"
+              className="text-xs font-medium text-[#C8FF6B] hover:underline cursor-pointer"
             >
               View planned TURBO PRO details (৳200/month) →
             </button>
@@ -267,12 +267,12 @@ export function SettingsView({
         </section>
 
         {/* Local Data Controls */}
-        <section className="space-y-3 border-t border-white/8 pt-6 pb-8">
+        <section className="space-y-3 border-t border-[#27332B] pt-6 pb-8">
           <div>
-            <h2 className="font-display text-lg font-semibold text-[#F1F5F3]">
+            <h2 className="font-display text-lg font-semibold text-[#F5F7F4]">
               Local Data &amp; History
             </h2>
-            <p className="mt-1 text-sm text-[#9AA7A0] tabular-nums">
+            <p className="mt-1 text-sm text-[#A1ACA4] tabular-nums">
               {conversations.length} saved {conversations.length === 1 ? 'chat' : 'chats'} stored locally in this browser.
             </p>
           </div>
@@ -282,9 +282,9 @@ export function SettingsView({
               type="button"
               onClick={handleExport}
               disabled={conversations.length === 0}
-              className="inline-flex h-10 items-center gap-2 rounded-xl border border-white/10 bg-[#141917] px-4 text-sm font-medium text-[#F1F5F3] transition-colors hover:bg-[#1C2320] disabled:opacity-40 cursor-pointer"
+              className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#27332B] bg-[#171F1A] px-4 text-sm font-medium text-[#F5F7F4] transition-colors hover:bg-[#1C2320] disabled:opacity-40 cursor-pointer"
             >
-              {exported ? <Check className="h-4 w-4 text-[#22E56B]" /> : <Download className="h-4 w-4" />}
+              {exported ? <Check className="h-4 w-4 text-[#B7FF45]" /> : <Download className="h-4 w-4" />}
               <span>{exported ? 'Exported JSON' : 'Export History'}</span>
             </button>
 

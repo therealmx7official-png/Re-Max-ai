@@ -106,13 +106,13 @@ export function ImageModal({
       aria-modal="true"
       aria-label="Create or edit image"
     >
-      <div className="w-full max-w-lg rounded-2xl border border-white/10 bg-[#111513] p-6 shadow-2xl">
+      <div className="w-full max-w-lg rounded-2xl border border-[#27332B] bg-[#111513] p-6 shadow-2xl">
         <div className="flex items-center justify-between">
           <div>
             <h2 className="font-display text-lg font-semibold text-[#F5F9F7]">
               Image Studio
             </h2>
-            <p className="text-xs text-[#8D9B93]">
+            <p className="text-xs text-[#A1ACA4]">
               Generate new visuals or edit uploaded images directly in chat
             </p>
           </div>
@@ -120,20 +120,20 @@ export function ImageModal({
             type="button"
             onClick={onClose}
             aria-label="Close image dialog"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-[#9AA7A0] hover:bg-white/8 hover:text-[#F1F5F3] cursor-pointer"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-[#A1ACA4] hover:bg-white/8 hover:text-[#F5F7F4] cursor-pointer"
           >
             <X className="h-4.5 w-4.5" />
           </button>
         </div>
 
-        <div className="mt-4 flex gap-2 rounded-xl border border-white/8 bg-[#0B0E0D] p-1">
+        <div className="mt-4 flex gap-2 rounded-xl border border-[#27332B] bg-[#0B0E0D] p-1">
           <button
             type="button"
             onClick={() => setTab('generate')}
             className={`flex-1 rounded-lg py-2 text-xs font-medium transition-colors cursor-pointer ${
               tab === 'generate'
-                ? 'bg-[#22E56B] text-[#06120A]'
-                : 'text-[#9AA7A0] hover:text-[#F1F5F3]'
+                ? 'bg-[#B7FF45] text-[#090B0A]'
+                : 'text-[#A1ACA4] hover:text-[#F5F7F4]'
             }`}
           >
             Generate Image
@@ -143,8 +143,8 @@ export function ImageModal({
             onClick={() => setTab('edit')}
             className={`flex-1 rounded-lg py-2 text-xs font-medium transition-colors cursor-pointer ${
               tab === 'edit'
-                ? 'bg-[#22E56B] text-[#06120A]'
-                : 'text-[#9AA7A0] hover:text-[#F1F5F3]'
+                ? 'bg-[#B7FF45] text-[#090B0A]'
+                : 'text-[#A1ACA4] hover:text-[#F5F7F4]'
             }`}
           >
             Edit Image
@@ -170,7 +170,7 @@ export function ImageModal({
               className="hidden"
             />
             {sourceImage ? (
-              <div className="relative overflow-hidden rounded-xl border border-white/10 bg-[#0B0E0D]">
+              <div className="relative overflow-hidden rounded-xl border border-[#27332B] bg-[#0B0E0D]">
                 <img
                   src={sourceImage.dataUrl}
                   alt="Source image to edit"
@@ -179,7 +179,7 @@ export function ImageModal({
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="absolute right-2 bottom-2 inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-black/75 px-3 py-1.5 text-xs font-medium text-[#F1F5F3] hover:bg-black/90 cursor-pointer"
+                  className="absolute right-2 bottom-2 inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-black/75 px-3 py-1.5 text-xs font-medium text-[#F5F7F4] hover:bg-black/90 cursor-pointer"
                 >
                   <Upload className="h-3.5 w-3.5" />
                   <span>Change</span>
@@ -189,9 +189,9 @@ export function ImageModal({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="flex h-32 w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-white/15 bg-[#0B0E0D] text-xs text-[#9AA7A0] hover:border-[#22E56B]/50 hover:text-[#F1F5F3] cursor-pointer"
+                className="flex h-32 w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-white/15 bg-[#0B0E0D] text-xs text-[#A1ACA4] hover:border-[#B7FF45]/50 hover:text-[#F5F7F4] cursor-pointer"
               >
-                <ImagePlus className="h-6 w-6 text-[#22E56B]" />
+                <ImagePlus className="h-6 w-6 text-[#B7FF45]" />
                 <span>Upload PNG, JPEG, or WebP (max 6 MB)</span>
               </button>
             )}
@@ -211,7 +211,7 @@ export function ImageModal({
                 ? 'e.g., Replace the background with a calm dusk mountain skyline'
                 : 'e.g., Minimal architectural product photo of dark headphones on matte obsidian stone'
             }
-            className="w-full resize-none rounded-xl border border-white/10 bg-[#0B0E0D] p-3 text-sm text-[#F1F5F3] placeholder:text-[#6E7B74] focus:border-[#22E56B]/60 focus:outline-none"
+            className="w-full resize-none rounded-xl border border-[#27332B] bg-[#0B0E0D] p-3 text-sm text-[#F5F7F4] placeholder:text-[#738077] focus:border-[#B7FF45]/60 focus:outline-none"
           />
         </div>
 
@@ -223,8 +223,8 @@ export function ImageModal({
               onClick={() => setSize(s.id)}
               className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
                 size === s.id
-                  ? 'border-[#22E56B]/60 bg-[#22E56B]/12 text-[#49F287]'
-                  : 'border-white/8 bg-[#0B0E0D] text-[#9AA7A0] hover:border-white/18'
+                  ? 'border-[#B7FF45]/60 bg-[#B7FF45]/12 text-[#C8FF6B]'
+                  : 'border-[#27332B] bg-[#0B0E0D] text-[#A1ACA4] hover:border-white/18'
               }`}
             >
               {s.label}
@@ -246,7 +246,7 @@ export function ImageModal({
           <button
             type="button"
             onClick={onClose}
-            className="h-10 rounded-xl border border-white/10 px-4 text-xs font-medium text-[#C6D1CB] hover:bg-white/6 cursor-pointer"
+            className="h-10 rounded-xl border border-[#27332B] px-4 text-xs font-medium text-[#C6D1CB] hover:bg-white/6 cursor-pointer"
           >
             Cancel
           </button>
@@ -254,7 +254,7 @@ export function ImageModal({
             type="button"
             disabled={isBusy}
             onClick={() => void handleSubmit()}
-            className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#22E56B] px-5 text-xs font-semibold text-[#06120A] hover:bg-[#49F287] disabled:opacity-50 cursor-pointer"
+            className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#B7FF45] px-5 text-xs font-semibold text-[#090B0A] hover:bg-[#C8FF6B] disabled:opacity-50 cursor-pointer"
           >
             <Sparkles className="h-3.5 w-3.5" />
             <span>{isBusy ? 'Working…' : tab === 'edit' ? 'Apply Edit' : 'Generate'}</span>

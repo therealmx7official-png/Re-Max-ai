@@ -10,33 +10,37 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-val Obsidian = Color(0xFF070908)
-val SidebarDark = Color(0xFF0B0E0C)
-val Charcoal = Color(0xFF111513)
-val SurfaceDark = Color(0xFF161C19)
-val SurfaceRaised = Color(0xFF1C2420)
-val UserBubbleBg = Color(0xFF15201A)
-val NeonGreen = Color(0xFF22E56B)
-val NeonGreenBright = Color(0xFF53F490)
-val NeonGreenSoft = Color(0x1F22E56B)
-val InkLight = Color(0xFFF3F7F5)
-val InkBody = Color(0xFFDDE6E1)
-val InkMuted = Color(0xFF9AA8A1)
-val InkSubtle = Color(0xFF6B7972)
-val Hairline = Color(0x14FFFFFF)
-val HairlineStrong = Color(0x26FFFFFF)
-val ErrorBg = Color(0x18EF4444)
-val ErrorBorder = Color(0x4AEF4444)
-val ErrorText = Color(0xFFFECACA)
-val WarningBg = Color(0x1AF59E0B)
-val WarningBorder = Color(0x4DF59E0B)
-val WarningText = Color(0xFFFDE68A)
+// Official REMAXai Midnight-Black & Electric-Lime Design Language
+val Obsidian = Color(0xFF090B0A)
+val SidebarDark = Color(0xFF101512)
+val Charcoal = Color(0xFF101512)
+val SurfaceDark = Color(0xFF171F1A)
+val SurfaceRaised = Color(0xFF1E2822)
+val UserBubbleBg = Color(0xFF171F1A)
+val NeonGreen = Color(0xFFB7FF45)        // Primary accent: Electric Lime
+val NeonGreenBright = Color(0xFFC8FF6B)  // Hover / highlighted lime
+val SecondaryMint = Color(0xFF63E6A2)    // Secondary accent: Soft Mint
+val NeonGreenSoft = Color(0x1EB7FF45)
+val InkLight = Color(0xFFF5F7F4)
+val InkBody = Color(0xFFE3EAE5)
+val InkMuted = Color(0xFFA1ACA4)
+val InkSubtle = Color(0xFF738077)
+val Hairline = Color(0xFF27332B)
+val HairlineStrong = Color(0xFF34453A)
+val ErrorBg = Color(0x1FFF626C)
+val ErrorBorder = Color(0x66FF626C)
+val ErrorText = Color(0xFFFFB2B7)
+val ErrorAccent = Color(0xFFFF626C)
+val WarningBg = Color(0x1FFFC45B)
+val WarningBorder = Color(0x66FFC45B)
+val WarningText = Color(0xFFFFE5B0)
+val WarningAccent = Color(0xFFFFC45B)
 
 private val RemaxDarkColorScheme = darkColorScheme(
     primary = NeonGreen,
-    onPrimary = Color(0xFF051109),
-    secondary = NeonGreenBright,
-    onSecondary = Color(0xFF051109),
+    onPrimary = Color(0xFF090B0A),
+    secondary = SecondaryMint,
+    onSecondary = Color(0xFF090B0A),
     background = Obsidian,
     onBackground = InkLight,
     surface = Charcoal,
@@ -45,7 +49,7 @@ private val RemaxDarkColorScheme = darkColorScheme(
     onSurfaceVariant = InkMuted,
     outline = Hairline,
     outlineVariant = HairlineStrong,
-    error = Color(0xFFF87171),
+    error = ErrorAccent,
     onError = Color(0xFF2A0909)
 )
 
@@ -55,7 +59,7 @@ private val RemaxTypography = Typography(
         fontWeight = FontWeight.Bold,
         fontSize = 28.sp,
         lineHeight = 35.sp,
-        letterSpacing = (-0.7).sp,
+        letterSpacing = (-0.6).sp,
         color = InkLight
     ),
     headlineSmall = TextStyle(

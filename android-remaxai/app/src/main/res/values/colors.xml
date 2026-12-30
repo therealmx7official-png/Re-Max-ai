@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="obsidian">#070908</color>
-    <color name="charcoal">#111513</color>
-    <color name="neon_green">#22E56B</color>
-    <color name="ink_light">#F3F7F5</color>
+    <color name="obsidian">#090B0A</color>
+    <color name="charcoal">#101512</color>
+    <color name="neon_green">#B7FF45</color>
+    <color name="mint_accent">#63E6A2</color>
+    <color name="ink_light">#F5F7F4</color>
 </resources>

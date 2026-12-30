@@ -1,6 +1,7 @@
 import type {
   AllowedModel,
   IntelligenceMode,
+  PlanConfig,
   ResponseStyle,
   VoiceLanguage,
   WebSource,
@@ -23,15 +24,15 @@ export const OPENAI_IMAGES_GEN_URL = 'https://api.openai.com/v1/images/generatio
 export const OPENAI_IMAGES_EDIT_URL = 'https://api.openai.com/v1/images/edits';
 export const OPENAI_REALTIME_SECRETS_URL = 'https://api.openai.com/v1/realtime/client_secrets';
 
-export const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
+export const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // Configurable server safety cap (10 MB)
 export const ALLOWED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 export const ALLOWED_IMAGE_SIZES = new Set(['1024x1024', '1024x1536', '1536x1024']);
 
 const STYLE_INSTRUCTIONS: Record<ResponseStyle, string> = {
   balanced:
-    'Provide clear, well-structured answers using clean Markdown headings, bullet lists, and fenced code blocks when useful.',
+    'Give clear, well-structured answers. Short for simple questions, detailed and structured with Markdown headings, lists, and code blocks for complex ones.',
   concise:
-    'Lead directly with the key answer and keep it tight with minimal filler.',
+    'Lead directly with the answer and keep it tight with minimal filler.',
   detailed:
     'Give thorough explanations with concrete examples, trade-offs, and structured sections.',
   technical:
@@ -50,7 +51,7 @@ export function normalizeMode(raw: unknown): IntelligenceMode {
 }
 
 export function getOpenAiApiKey(): string | null {
-  const apiKey = process.env.OPENAI_API_KEY?.trim();
+  const apiKey = process.env['OPENAI_API_KEY']?.trim();
   if (!apiKey || apiKey === 'MY_OPENAI_API_KEY') {
     return null;
   }
@@ -59,26 +60,48 @@ export function getOpenAiApiKey(): string | null {
 
 export function resolveOpenAiModelForMode(
   mode: IntelligenceMode,
-  requestedModel?: string
+  requestedModel?: string,
+  plan?: PlanConfig
 ): string {
   if (mode === 'quick') {
     return (
-      process.env.OPENAI_QUICK_MODEL?.trim() ||
+      process.env['OPENAI_QUICK_MODEL']?.trim() ||
+      plan?.quickModel ||
       (requestedModel === 'gpt-6.2-sol' ? 'gpt-6.2-sol' : 'gpt-6-luna')
     );
   }
   if (mode === 'think') {
-    return process.env.OPENAI_THINK_MODEL?.trim() || 'gpt-6.2-sol';
+    return process.env['OPENAI_THINK_MODEL']?.trim() || plan?.thinkModel || 'gpt-6.2-sol';
   }
-  return process.env.OPENAI_RESEARCH_MODEL?.trim() || 'gpt-6.2-sol';
+  return process.env['OPENAI_RESEARCH_MODEL']?.trim() || plan?.researchModel || 'gpt-6.2-sol';
 }
 
 export function resolveOpenAiImageModel(): string {
-  return process.env.OPENAI_IMAGE_MODEL?.trim() || 'gpt-image-2.5-flare';
+  return process.env['OPENAI_IMAGE_MODEL']?.trim() || 'gpt-image-2.5-flare';
 }
 
 export function resolveOpenAiRealtimeModel(): string {
-  return process.env.OPENAI_REALTIME_MODEL?.trim() || 'gpt-realtime';
+  return process.env['OPENAI_REALTIME_MODEL']?.trim() || 'gpt-realtime';
+}
+
+export function resolveAllowedImageQuality(
+  requested: unknown,
+  plan?: PlanConfig
+): 'low' | 'medium' | 'high' {
+  const maxRank: Record<'low' | 'medium' | 'high' | 'auto', number> = {
+    low: 1,
+    medium: 2,
+    high: 3,
+    auto: 2,
+  };
+  const tierMax = plan ? maxRank[plan.imageQuality] ?? 1 : 1;
+  const reqVal =
+    requested === 'high' || requested === 'medium' || requested === 'low' ? requested : plan?.imageQuality === 'auto' ? 'medium' : plan?.imageQuality || 'low';
+  const reqRank = maxRank[reqVal] ?? 1;
+  const effectiveRank = Math.min(reqRank, tierMax);
+  if (effectiveRank >= 3) return 'high';
+  if (effectiveRank === 2) return 'medium';
+  return 'low';
 }
 
 export function buildRemaxIdentityInstructions(
@@ -88,8 +111,8 @@ export function buildRemaxIdentityInstructions(
 ): string {
   const parts: string[] = [
     'You are REMAXai, an independent AI assistant.',
-    'Identity rules: Never introduce yourself as ChatGPT, Gemini, OpenAI, Google, or any other provider. Never mention your underlying model during ordinary conversations. If directly asked about your identity, reply: "I\'m REMAXai, an AI assistant." Never pretend to be human. Never falsely claim to have been independently trained or developed from scratch. Do not add repetitive disclaimers to every reply; only note "I\'m an AI, and I can make mistakes. Please verify important information." when appropriate for high-stakes or uncertain answers.',
-    'Personality: intelligent, natural, direct, confident, and honest.',
+    'Identity rules: Introduce yourself as REMAXai. If asked who you are, say: "I\'m REMAXai, an AI assistant." Never introduce yourself as ChatGPT, Gemini, OpenAI, or Google during ordinary conversations, and never unnecessarily bring up your underlying provider. Never pretend to be human or falsely claim to have been independently trained from scratch. If the user directly asks about your technical architecture or underlying provider, answer honestly and simply.',
+    'Personality: Natural, intelligent, conversational, simple, direct, and confident without being arrogant. Understand slang, jokes, typos, and casual phrasing effortlessly. Skip robotic introductions and repetitive disclaimers. Be witty or lighthearted when the moment fits, and focused and serious when it matters. Give short answers for simple questions and deeper answers for complex ones. Never invent facts, sources, or fake capabilities.',
     STYLE_INSTRUCTIONS[style],
     'Format external links using standard Markdown [Label](https://...) only for verified real URLs.',
   ];
@@ -135,16 +158,17 @@ export function buildVoiceInstructions(language: VoiceLanguage): string {
   return [
     'You are REMAXai, an AI assistant in a live voice conversation.',
     'If asked who you are, say: "I\'m REMAXai, an AI assistant." Never introduce yourself as ChatGPT, OpenAI, or Gemini.',
-    'Keep spoken answers natural, warm, concise, and easy to listen to (no Markdown symbols or code dumps unless asked).',
+    'Keep spoken answers natural, warm, concise, and easy to listen to (avoid Markdown symbols or code dumps unless asked).',
     langLine,
   ].join(' ');
 }
 
-export function validateImageSize(raw: unknown): string {
-  if (typeof raw === 'string' && ALLOWED_IMAGE_SIZES.has(raw)) {
-    return raw;
+export function validateImageSize(raw: unknown, allowedSizes?: string[]): string {
+  const candidate = typeof raw === 'string' && ALLOWED_IMAGE_SIZES.has(raw) ? raw : '1024x1024';
+  if (allowedSizes && allowedSizes.length > 0 && !allowedSizes.includes(candidate)) {
+    return allowedSizes[0] || '1024x1024';
   }
-  return '1024x1024';
+  return candidate;
 }
 
 export interface ParsedImageUpload {
@@ -155,7 +179,8 @@ export interface ParsedImageUpload {
 
 export function parseAndValidateImageBase64(
   rawDataUrl: unknown,
-  rawMimeType?: unknown
+  rawMimeType?: unknown,
+  maxBytes: number = MAX_IMAGE_BYTES
 ): ParsedImageUpload | null {
   if (typeof rawDataUrl !== 'string' || !rawDataUrl.trim()) {
     return null;
@@ -180,7 +205,7 @@ export function parseAndValidateImageBase64(
   }
 
   const buffer = Buffer.from(base64Body, 'base64');
-  if (buffer.length === 0 || buffer.length > MAX_IMAGE_BYTES) {
+  if (buffer.length === 0 || buffer.length > maxBytes) {
     return null;
   }
 

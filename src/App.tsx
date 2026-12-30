@@ -1,19 +1,27 @@
 import { Menu, Plus } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AdminDashboardView } from './components/AdminDashboardView';
 import { ChatView } from './components/ChatView';
 import { ExploreView } from './components/ExploreView';
 import { ImageModal } from './components/ImageModal';
+import { ImageStudioView } from './components/ImageStudioView';
+import { ProfileView } from './components/ProfileView';
 import { RemaxLogo } from './components/RemaxLogo';
+import { ResearchStudioView } from './components/ResearchStudioView';
 import { SettingsView } from './components/SettingsView';
 import { Sidebar } from './components/Sidebar';
 import { SubscriptionView } from './components/SubscriptionView';
+import { TierBadge } from './components/TierBadge';
 import { VoicePanel } from './components/VoicePanel';
+import { VoiceStudioView } from './components/VoiceStudioView';
 import type {
   AppView,
+  AuthUser,
   ChatConversation,
   ChatImageData,
   ChatMessage,
   IntelligenceMode,
+  PlanConfig,
   SearchStatus,
   ServerCapabilities,
   UserPreferences,
@@ -50,9 +58,10 @@ function loadStoredPreferences(): UserPreferences {
     return {
       ...DEFAULT_PREFERENCES,
       ...parsed,
-      mode: parsed.mode === 'think' || parsed.mode === 'research' || parsed.mode === 'quick'
-        ? parsed.mode
-        : DEFAULT_PREFERENCES.mode,
+      mode:
+        parsed.mode === 'think' || parsed.mode === 'research' || parsed.mode === 'quick'
+          ? parsed.mode
+          : DEFAULT_PREFERENCES.mode,
       voiceLanguage: parsed.voiceLanguage === 'bn' ? 'bn' : 'en',
     };
   } catch {
@@ -85,6 +94,8 @@ export default function App() {
   const [isGenerating, setIsGenerating] = useState(false);
   const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
   const [capabilities, setCapabilities] = useState<ServerCapabilities | null>(null);
+  const [plans, setPlans] = useState<PlanConfig[]>([]);
+  const [user, setUser] = useState<AuthUser | null>(null);
   const [imageModalOpen, setImageModalOpen] = useState(false);
   const [imageEditTarget, setImageEditTarget] = useState<ChatImageData | null>(null);
   const [imageBusy, setImageBusy] = useState(false);
@@ -92,11 +103,22 @@ export default function App() {
 
   const abortRef = useRef<AbortController | null>(null);
 
+  const refreshAuth = useCallback(async () => {
+    try {
+      const res = await fetch('/api/auth/me', { credentials: 'include' });
+      if (!res.ok) return;
+      const data = (await res.json()) as { user?: AuthUser | null };
+      setUser(data.user ?? null);
+    } catch {
+      // Ignore offline auth check
+    }
+  }, []);
+
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEYS.conversations, JSON.stringify(conversations));
     } catch {
-      // Ignore storage quota issues silently
+      // Ignore quota errors
     }
   }, [conversations]);
 
@@ -104,19 +126,16 @@ export default function App() {
     try {
       localStorage.setItem(STORAGE_KEYS.preferences, JSON.stringify(preferences));
     } catch {
-      // Ignore storage quota issues silently
+      // Ignore quota errors
     }
   }, [preferences]);
 
   useEffect(() => {
     try {
-      if (activeChatId) {
-        localStorage.setItem(STORAGE_KEYS.activeChatId, activeChatId);
-      } else {
-        localStorage.removeItem(STORAGE_KEYS.activeChatId);
-      }
+      if (activeChatId) localStorage.setItem(STORAGE_KEYS.activeChatId, activeChatId);
+      else localStorage.removeItem(STORAGE_KEYS.activeChatId);
     } catch {
-      // Ignore storage quota issues silently
+      // Ignore quota errors
     }
   }, [activeChatId]);
 
@@ -129,25 +148,34 @@ export default function App() {
           setCapabilities(data.capabilities as ServerCapabilities);
         }
       })
-      .catch(() => {
-        // Ignore offline health probe failure on boot
-      });
+      .catch(() => {});
+
+    fetch('/api/plans')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (mounted && Array.isArray(data?.plans)) setPlans(data.plans as PlanConfig[]);
+      })
+      .catch(() => {});
+
+    void refreshAuth();
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [refreshAuth]);
+
+  const activePlan = useMemo<PlanConfig | null>(() => {
+    if (plans.length === 0) return null;
+    if (!user) return plans.find((p) => p.id === 'FREE') ?? plans[0];
+    return plans.find((p) => p.id === user.planId) ?? plans[0];
+  }, [plans, user]);
 
   const activeConversation = useMemo(
     () => conversations.find((c) => c.id === activeChatId) ?? null,
     [conversations, activeChatId]
   );
 
-  const webSearchEnabled = activeConversation
-    ? activeConversation.webSearchEnabled
-    : webSearchDraft;
-
+  const webSearchEnabled = activeConversation ? activeConversation.webSearchEnabled : webSearchDraft;
   const activeMode: IntelligenceMode = activeConversation?.mode ?? modeDraft;
-
   const apiKeyMissing = capabilities !== null && !capabilities.chat;
 
   const stopGeneration = useCallback(() => {
@@ -195,9 +223,7 @@ export default function App() {
     if (activeChatId) {
       setConversations((prev) =>
         prev.map((chat) =>
-          chat.id === activeChatId
-            ? { ...chat, webSearchEnabled: !chat.webSearchEnabled }
-            : chat
+          chat.id === activeChatId ? { ...chat, webSearchEnabled: !chat.webSearchEnabled } : chat
         )
       );
     } else {
@@ -221,9 +247,7 @@ export default function App() {
         );
       } else {
         setModeDraft(nextMode);
-        if (nextMode === 'research') {
-          setWebSearchDraft(true);
-        }
+        if (nextMode === 'research') setWebSearchDraft(true);
       }
     },
     [activeChatId]
@@ -257,7 +281,6 @@ export default function App() {
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
-
       setIsGenerating(true);
       setStreamingMessageId(assistantMsgId);
 
@@ -266,6 +289,7 @@ export default function App() {
         const response = await fetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
           body: JSON.stringify({
             messages: buildApiPayloadMessages(historyForApi),
             mode: useMode,
@@ -280,26 +304,21 @@ export default function App() {
           try {
             errPayload = await response.json();
           } catch {
-            // Non-JSON error body
+            // Non-JSON body
           }
           patchAssistantMessage(chatId, assistantMsgId, (msg) => ({
             ...msg,
             content: '',
             error: {
               code: errPayload.code || 'HTTP_ERROR',
-              message:
-                errPayload.message ||
-                'Unable to reach REMAXai right now. Please try again shortly.',
+              message: errPayload.message || 'Unable to reach REMAXai right now.',
               retryable: errPayload.retryable ?? response.status >= 500,
             },
           }));
           return;
         }
 
-        if (!response.body) {
-          throw new Error('Streaming response body is unavailable.');
-        }
-
+        if (!response.body) throw new Error('Streaming response body unavailable.');
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         let buffer = '';
@@ -310,77 +329,64 @@ export default function App() {
           const lines = block.split('\n');
           let eventType = 'message';
           const dataLines: string[] = [];
-
           for (const rawLine of lines) {
             const line = rawLine.trimEnd();
-            if (line.startsWith('event:')) {
-              eventType = line.slice(6).trim();
-            } else if (line.startsWith('data:')) {
-              dataLines.push(line.slice(5).trim());
-            }
+            if (line.startsWith('event:')) eventType = line.slice(6).trim();
+            else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim());
           }
-
           if (dataLines.length === 0) return;
-          const payloadStr = dataLines.join('\n');
           let payload: Record<string, unknown>;
           try {
-            payload = JSON.parse(payloadStr);
+            payload = JSON.parse(dataLines.join('\n'));
           } catch {
             return;
           }
 
-          if (eventType === 'status' && typeof payload.message === 'string') {
+          if (eventType === 'status' && typeof payload['message'] === 'string') {
             patchAssistantMessage(chatId, assistantMsgId, (msg) => ({
               ...msg,
-              researchStatus: payload.message as string,
+              researchStatus: payload['message'] as string,
             }));
-          } else if (eventType === 'delta' && typeof payload.text === 'string') {
-            accumulated += payload.text;
-            patchAssistantMessage(chatId, assistantMsgId, (msg) => ({
-              ...msg,
-              content: accumulated,
-            }));
+          } else if (eventType === 'delta' && typeof payload['text'] === 'string') {
+            accumulated += payload['text'];
+            patchAssistantMessage(chatId, assistantMsgId, (msg) => ({ ...msg, content: accumulated }));
           } else if (eventType === 'done') {
             sawTerminalEvent = true;
             const finalText =
-              typeof payload.text === 'string' && payload.text.length > 0
-                ? payload.text
+              typeof payload['text'] === 'string' && payload['text'].length > 0
+                ? (payload['text'] as string)
                 : accumulated;
-            const sources = Array.isArray(payload.sources)
-              ? (payload.sources as WebSource[])
+            const sources = Array.isArray(payload['sources'])
+              ? (payload['sources'] as WebSource[])
               : [];
-            const searchStatus =
-              (payload.searchStatus as SearchStatus) ||
-              (useWebSearch || useMode === 'research' ? 'no_results' : 'off');
-            const searchMessage =
-              typeof payload.searchMessage === 'string' ? payload.searchMessage : undefined;
-
             patchAssistantMessage(chatId, assistantMsgId, (msg) => ({
               ...msg,
               content: finalText,
               sources,
-              searchStatus,
-              searchMessage,
+              searchStatus:
+                (payload['searchStatus'] as SearchStatus) ||
+                (useWebSearch || useMode === 'research' ? 'no_results' : 'off'),
+              searchMessage:
+                typeof payload['searchMessage'] === 'string'
+                  ? (payload['searchMessage'] as string)
+                  : undefined,
               researchStatus: undefined,
               error: finalText
                 ? undefined
-                : {
-                    code: 'EMPTY_RESPONSE',
-                    message: 'No response was returned. Please try regenerating.',
-                    retryable: true,
-                  },
+                : { code: 'EMPTY_RESPONSE', message: 'No response was returned.', retryable: true },
             }));
+            void refreshAuth();
           } else if (eventType === 'error') {
             sawTerminalEvent = true;
             patchAssistantMessage(chatId, assistantMsgId, (msg) => ({
               ...msg,
               error: {
-                code: typeof payload.code === 'string' ? payload.code : 'SERVER_ERROR',
+                code: typeof payload['code'] === 'string' ? (payload['code'] as string) : 'SERVER_ERROR',
                 message:
-                  typeof payload.message === 'string'
-                    ? payload.message
-                    : 'REMAXai could not complete that response. Please retry.',
-                retryable: Boolean(payload.retryable),
+                  typeof payload['message'] === 'string'
+                    ? (payload['message'] as string)
+                    : 'REMAXai could not complete that response.',
+                retryable: Boolean(payload['retryable']),
               },
             }));
           }
@@ -392,21 +398,15 @@ export default function App() {
           buffer += decoder.decode(value, { stream: true });
           const parts = buffer.split('\n\n');
           buffer = parts.pop() ?? '';
-          for (const part of parts) {
-            if (part.trim()) processBlock(part);
-          }
+          for (const part of parts) if (part.trim()) processBlock(part);
         }
-
-        if (buffer.trim()) {
-          processBlock(buffer);
-        }
-
+        if (buffer.trim()) processBlock(buffer);
         if (!sawTerminalEvent && !accumulated && !controller.signal.aborted) {
           patchAssistantMessage(chatId, assistantMsgId, (msg) => ({
             ...msg,
             error: {
               code: 'INCOMPLETE_STREAM',
-              message: 'The response stream ended unexpectedly. Please try again.',
+              message: 'The response stream ended unexpectedly.',
               retryable: true,
             },
           }));
@@ -418,9 +418,7 @@ export default function App() {
           error: {
             code: 'NETWORK_ERROR',
             message:
-              err instanceof Error && err.message
-                ? `Network error: ${err.message}`
-                : 'Unable to connect to REMAXai. Check your connection and retry.',
+              err instanceof Error ? `Network error: ${err.message}` : 'Unable to connect.',
             retryable: true,
           },
         }));
@@ -432,21 +430,16 @@ export default function App() {
         }
       }
     },
-    [patchAssistantMessage, preferences.responseStyle]
+    [patchAssistantMessage, preferences.responseStyle, refreshAuth]
   );
 
   const handleSendMessage = useCallback(
     (text: string, overrideWebSearch?: boolean, overrideMode?: IntelligenceMode) => {
       const cleaned = text.trim();
       if (!cleaned || isGenerating) return;
-
       const useMode = overrideMode ?? activeMode;
       const useWebSearch =
-        useMode === 'research'
-          ? true
-          : overrideWebSearch !== undefined
-            ? overrideWebSearch
-            : webSearchEnabled;
+        useMode === 'research' ? true : overrideWebSearch !== undefined ? overrideWebSearch : webSearchEnabled;
 
       const userMsg = createMessage('user', cleaned, { mode: useMode });
       const assistantMsg = createMessage('assistant', '', {
@@ -467,11 +460,9 @@ export default function App() {
       }
 
       const historyBeforeSend = [...activeConversation.messages, userMsg];
-      const nextTitle =
-        activeConversation.messages.length === 0
-          ? deriveChatTitle(cleaned)
-          : activeConversation.title;
       const chatId = activeConversation.id;
+      const nextTitle =
+        activeConversation.messages.length === 0 ? deriveChatTitle(cleaned) : activeConversation.title;
 
       setConversations((prev) =>
         prev.map((chat) =>
@@ -498,7 +489,6 @@ export default function App() {
       if (!activeConversation || isGenerating) return;
       const idx = activeConversation.messages.findIndex((m) => m.id === assistantMessageId);
       if (idx <= 0) return;
-
       const historyBeforeAssistant = activeConversation.messages.slice(0, idx);
       const useMode = activeConversation.mode ?? activeMode;
       const useWebSearch =
@@ -507,19 +497,8 @@ export default function App() {
           : useMode === 'research'
             ? true
             : activeConversation.webSearchEnabled;
-
       const nextMode: IntelligenceMode =
         overrideWebSearch === false && useMode === 'research' ? 'think' : useMode;
-
-      if (overrideWebSearch !== undefined) {
-        setConversations((prev) =>
-          prev.map((chat) =>
-            chat.id === activeConversation.id
-              ? { ...chat, webSearchEnabled: overrideWebSearch, mode: nextMode }
-              : chat
-          )
-        );
-      }
 
       patchAssistantMessage(activeConversation.id, assistantMessageId, (msg) => ({
         ...msg,
@@ -527,20 +506,11 @@ export default function App() {
         mode: nextMode,
         webSearch: useWebSearch,
         sources: [],
-        searchStatus: useWebSearch ? 'no_results' : 'off',
-        searchMessage: undefined,
-        researchStatus: undefined,
         error: undefined,
+        researchStatus: undefined,
         createdAt: Date.now(),
       }));
-
-      void streamCompletion(
-        activeConversation.id,
-        assistantMessageId,
-        historyBeforeAssistant,
-        useWebSearch,
-        nextMode
-      );
+      void streamCompletion(activeConversation.id, assistantMessageId, historyBeforeAssistant, useWebSearch, nextMode);
     },
     [activeConversation, activeMode, isGenerating, patchAssistantMessage, streamCompletion]
   );
@@ -553,7 +523,6 @@ export default function App() {
         image.edited ? `Edited image: ${prompt}` : `Generated image: ${prompt}`,
         { image, mode: 'quick' }
       );
-
       if (!activeConversation) {
         const created = createConversation(false, 'quick');
         created.title = deriveChatTitle(prompt);
@@ -565,11 +534,7 @@ export default function App() {
         setConversations((prev) =>
           prev.map((chat) =>
             chat.id === chatId
-              ? {
-                  ...chat,
-                  updatedAt: Date.now(),
-                  messages: [...chat.messages, userMsg, assistantMsg],
-                }
+              ? { ...chat, updatedAt: Date.now(), messages: [...chat.messages, userMsg, assistantMsg] }
               : chat
           )
         );
@@ -579,14 +544,15 @@ export default function App() {
     [activeConversation]
   );
 
-  const handleGenerateImage = useCallback(
-    async (prompt: string, size: string): Promise<string | null> => {
+  const handleGenerateImageDetailed = useCallback(
+    async (prompt: string, size: string, quality = 'low'): Promise<{ dataUrl?: string; error?: string }> => {
       setImageBusy(true);
       try {
         const res = await fetch('/api/images/generate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ prompt, size }),
+          credentials: 'include',
+          body: JSON.stringify({ prompt, size, quality }),
         });
         const data = (await res.json().catch(() => ({}))) as {
           dataUrl?: string;
@@ -594,64 +560,51 @@ export default function App() {
           message?: string;
         };
         if (!res.ok || !data.dataUrl) {
-          return data.message || 'Image generation failed. Please try again.';
+          return { error: data.message || 'Image generation failed.' };
         }
-        appendImageExchange(prompt, {
-          dataUrl: data.dataUrl,
-          mimeType: data.mimeType || 'image/png',
-          prompt,
-          edited: false,
-        });
-        return null;
+        void refreshAuth();
+        return { dataUrl: data.dataUrl };
       } catch {
-        return 'Network error while generating image.';
+        return { error: 'Network error while generating image.' };
       } finally {
         setImageBusy(false);
       }
     },
-    [appendImageExchange]
+    [refreshAuth]
   );
 
-  const handleEditImage = useCallback(
+  const handleEditImageDetailed = useCallback(
     async (
       prompt: string,
       imageDataUrl: string,
       mimeType: string,
-      size: string
-    ): Promise<string | null> => {
+      size: string,
+      quality = 'low'
+    ): Promise<{ dataUrl?: string; error?: string }> => {
       setImageBusy(true);
       try {
         const res = await fetch('/api/images/edit', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ prompt, imageDataUrl, mimeType, size }),
+          credentials: 'include',
+          body: JSON.stringify({ prompt, imageDataUrl, mimeType, size, quality }),
         });
         const data = (await res.json().catch(() => ({}))) as {
           dataUrl?: string;
-          mimeType?: string;
           message?: string;
         };
         if (!res.ok || !data.dataUrl) {
-          return data.message || 'Image editing failed. Please try again.';
+          return { error: data.message || 'Image editing failed.' };
         }
-        appendImageExchange(
-          prompt,
-          {
-            dataUrl: data.dataUrl,
-            mimeType: data.mimeType || 'image/png',
-            prompt,
-            edited: true,
-          },
-          { dataUrl: imageDataUrl, mimeType, prompt: 'Original image' }
-        );
-        return null;
+        void refreshAuth();
+        return { dataUrl: data.dataUrl };
       } catch {
-        return 'Network error while editing image.';
+        return { error: 'Network error while editing image.' };
       } finally {
         setImageBusy(false);
       }
     },
-    [appendImageExchange]
+    [refreshAuth]
   );
 
   const handleSelectExplorePrompt = useCallback(
@@ -667,7 +620,6 @@ export default function App() {
         searchStatus: recommendedSearch ? 'no_results' : 'off',
       });
       newChat.messages = [userMsg, assistantMsg];
-
       setConversations((prev) => [newChat, ...prev]);
       setActiveChatId(newChat.id);
       setActiveView('chat');
@@ -679,37 +631,31 @@ export default function App() {
   const handleUpdatePreferences = useCallback(
     (patch: Partial<UserPreferences>) => {
       setPreferences((prev) => ({ ...prev, ...patch }));
-      if (patch.defaultWebSearch !== undefined && !activeChatId) {
-        setWebSearchDraft(patch.defaultWebSearch);
-      }
-      if (patch.mode !== undefined && !activeChatId) {
-        setModeDraft(patch.mode);
-      }
+      if (patch.defaultWebSearch !== undefined && !activeChatId) setWebSearchDraft(patch.defaultWebSearch);
+      if (patch.mode !== undefined && !activeChatId) setModeDraft(patch.mode);
     },
     [activeChatId]
   );
 
-  const handleClearAllHistory = useCallback(() => {
-    stopGeneration();
-    setConversations([]);
-    setActiveChatId(null);
-  }, [stopGeneration]);
-
-  const mobileTitle =
-    activeView === 'explore'
-      ? 'Explore'
-      : activeView === 'settings'
-        ? 'Settings'
-        : activeView === 'subscription'
-          ? 'TURBO PRO'
-          : activeConversation?.title || 'REMAXai';
+  const mobileTitle: Record<AppView, string> = {
+    chat: activeConversation?.title || 'REMAXai',
+    images: 'Image Studio',
+    research: 'Deep Research',
+    voice: 'Live Voice',
+    explore: 'Explore',
+    subscriptions: 'Plans',
+    profile: 'Profile',
+    settings: 'Settings',
+    admin: 'OWNER Admin',
+  };
 
   return (
-    <div className="flex h-dvh w-full overflow-hidden bg-[#0A0C0B] text-[#F1F5F3]">
+    <div className="flex h-dvh w-full overflow-hidden bg-[#090B0A] text-[#F5F7F4]">
       <Sidebar
         conversations={conversations}
         activeChatId={activeChatId}
         activeView={activeView}
+        user={user}
         mobileOpen={mobileSidebarOpen}
         onCloseMobile={() => setMobileSidebarOpen(false)}
         onSelectChat={handleSelectChat}
@@ -719,13 +665,13 @@ export default function App() {
         onNavigate={setActiveView}
       />
 
-      <div className="flex min-w-0 flex-1 flex-col h-full">
-        <header className="flex h-14 shrink-0 items-center justify-between border-b border-white/8 bg-[#0D100F]/95 px-3 backdrop-blur-md lg:hidden">
+      <div className="flex h-full min-w-0 flex-1 flex-col">
+        <header className="flex h-14 shrink-0 items-center justify-between border-b border-[#27332B] bg-[#101512]/95 px-3 backdrop-blur-md lg:hidden">
           <button
             type="button"
             onClick={() => setMobileSidebarOpen(true)}
             aria-label="Open navigation menu"
-            className="inline-flex h-11 w-11 items-center justify-center rounded-xl text-[#D0DBD5] hover:bg-white/6 cursor-pointer"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-[#F5F7F4] hover:bg-white/5 cursor-pointer"
           >
             <Menu className="h-5 w-5" />
           </button>
@@ -733,31 +679,30 @@ export default function App() {
           <button
             type="button"
             onClick={() => setActiveView('chat')}
-            className="min-w-0 truncate px-2 text-sm font-semibold text-[#F1F5F3] cursor-pointer"
+            className="min-w-0 truncate px-2 text-sm font-semibold text-[#F5F7F4] cursor-pointer"
           >
-            {activeView === 'chat' && !activeConversation ? (
-              <RemaxLogo size="sm" />
-            ) : (
-              mobileTitle
-            )}
+            {activeView === 'chat' && !activeConversation ? <RemaxLogo size="sm" /> : mobileTitle[activeView]}
           </button>
 
           <button
             type="button"
             onClick={handleNewChat}
             aria-label="New chat"
-            className="inline-flex h-11 w-11 items-center justify-center rounded-xl text-[#22E56B] hover:bg-[#22E56B]/12 cursor-pointer"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-[#B7FF45] hover:bg-[#B7FF45]/12 cursor-pointer"
           >
             <Plus className="h-5 w-5" />
           </button>
         </header>
 
         {activeView === 'chat' && activeConversation && (
-          <div className="hidden h-14 shrink-0 items-center justify-between border-b border-white/6 bg-[#0A0C0B]/85 px-6 backdrop-blur-md lg:flex">
-            <h2 className="truncate font-display text-[15px] font-semibold text-[#E9F0EC] max-w-xl">
-              {activeConversation.title}
-            </h2>
-            <span className="text-xs text-[#7F8D86] whitespace-nowrap shrink-0 tabular-nums">
+          <div className="hidden h-14 shrink-0 items-center justify-between border-b border-[#27332B] bg-[#090B0A]/90 px-6 backdrop-blur-md lg:flex">
+            <div className="flex min-w-0 items-center gap-3">
+              <h2 className="max-w-xl truncate font-display text-[15px] font-semibold text-[#F5F7F4]">
+                {activeConversation.title}
+              </h2>
+              {user && <TierBadge badge={user.effectiveBadge} compact />}
+            </div>
+            <span className="shrink-0 whitespace-nowrap text-xs text-[#A1ACA4] tabular-nums">
               {activeConversation.messages.length} messages
             </span>
           </div>
@@ -785,8 +730,48 @@ export default function App() {
               onRegenerate={handleRegenerate}
             />
           )}
-          {activeView === 'explore' && (
-            <ExploreView onSelectPrompt={handleSelectExplorePrompt} />
+          {activeView === 'images' && (
+            <ImageStudioView
+              user={user}
+              activePlan={activePlan}
+              imagesAvailable={capabilities?.imageGeneration ?? false}
+              onGenerate={handleGenerateImageDetailed}
+              onEdit={handleEditImageDetailed}
+              onOpenSubscriptions={() => setActiveView('subscriptions')}
+            />
+          )}
+          {activeView === 'research' && (
+            <ResearchStudioView
+              researchAvailable={capabilities?.research ?? false}
+              onLaunchResearch={(q) => handleSendMessage(q, true, 'research')}
+            />
+          )}
+          {activeView === 'voice' && (
+            <VoiceStudioView
+              language={preferences.voiceLanguage}
+              voiceAvailable={capabilities?.voiceRealtime ?? false}
+              onChangeLanguage={(lang) => handleUpdatePreferences({ voiceLanguage: lang })}
+              onLaunchLiveVoice={() => setVoiceOpen(true)}
+            />
+          )}
+          {activeView === 'explore' && <ExploreView onSelectPrompt={handleSelectExplorePrompt} />}
+          {activeView === 'subscriptions' && (
+            <SubscriptionView
+              plans={plans}
+              user={user}
+              onBackToChat={() => setActiveView('chat')}
+              onOpenProfile={() => setActiveView('profile')}
+            />
+          )}
+          {activeView === 'profile' && (
+            <ProfileView
+              user={user}
+              activePlan={activePlan}
+              githubOAuthConfigured={capabilities?.githubOAuth ?? false}
+              onRefreshAuth={refreshAuth}
+              onOpenAdmin={() => setActiveView('admin')}
+              onOpenSubscriptions={() => setActiveView('subscriptions')}
+            />
           )}
           {activeView === 'settings' && (
             <SettingsView
@@ -794,17 +779,15 @@ export default function App() {
               conversations={conversations}
               capabilities={capabilities}
               onUpdatePreferences={handleUpdatePreferences}
-              onClearAllHistory={handleClearAllHistory}
-              onOpenSubscription={() => setActiveView('subscription')}
+              onClearAllHistory={() => {
+                stopGeneration();
+                setConversations([]);
+                setActiveChatId(null);
+              }}
+              onOpenSubscription={() => setActiveView('subscriptions')}
             />
           )}
-          {activeView === 'subscription' && (
-            <SubscriptionView
-              preferences={preferences}
-              onUpdatePreferences={handleUpdatePreferences}
-              onBackToChat={() => setActiveView('chat')}
-            />
-          )}
+          {activeView === 'admin' && <AdminDashboardView />}
         </main>
       </div>
 
@@ -814,17 +797,38 @@ export default function App() {
         imagesAvailable={capabilities?.imageGeneration ?? false}
         isBusy={imageBusy}
         onClose={() => setImageModalOpen(false)}
-        onGenerate={handleGenerateImage}
-        onEdit={handleEditImage}
+        onGenerate={async (prompt, size) => {
+          const res = await handleGenerateImageDetailed(prompt, size, activePlan?.imageQuality === 'auto' ? 'medium' : activePlan?.imageQuality || 'low');
+          if (res.dataUrl) {
+            appendImageExchange(prompt, {
+              dataUrl: res.dataUrl,
+              mimeType: 'image/png',
+              prompt,
+              edited: false,
+            });
+            return null;
+          }
+          return res.error || 'Image generation failed.';
+        }}
+        onEdit={async (prompt, imageDataUrl, mimeType, size) => {
+          const res = await handleEditImageDetailed(prompt, imageDataUrl, mimeType, size, activePlan?.imageQuality === 'auto' ? 'medium' : activePlan?.imageQuality || 'low');
+          if (res.dataUrl) {
+            appendImageExchange(
+              prompt,
+              { dataUrl: res.dataUrl, mimeType: 'image/png', prompt, edited: true },
+              { dataUrl: imageDataUrl, mimeType, prompt: 'Original image' }
+            );
+            return null;
+          }
+          return res.error || 'Image editing failed.';
+        }}
       />
 
       <VoicePanel
         open={voiceOpen}
         language={preferences.voiceLanguage}
         voiceAvailable={capabilities?.voiceRealtime ?? false}
-        onChangeLanguage={(lang: VoiceLanguage) =>
-          handleUpdatePreferences({ voiceLanguage: lang })
-        }
+        onChangeLanguage={(lang: VoiceLanguage) => handleUpdatePreferences({ voiceLanguage: lang })}
         onClose={() => setVoiceOpen(false)}
       />
     </div>

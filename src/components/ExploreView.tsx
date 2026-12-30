@@ -30,7 +30,7 @@ export function ExploreView({ onSelectPrompt }: ExploreViewProps) {
           <h1 className="font-display text-3xl font-bold tracking-tight text-[#F5F9F7]">
             Explore Prompts
           </h1>
-          <p className="mt-2.5 text-[15px] leading-relaxed text-[#9AA7A0]">
+          <p className="mt-2.5 text-[15px] leading-relaxed text-[#A1ACA4]">
             Launch real Gemini conversations from curated research, engineering, and planning starters. Cards marked with Web Research turn on live search grounding automatically.
           </p>
         </div>
@@ -39,7 +39,7 @@ export function ExploreView({ onSelectPrompt }: ExploreViewProps) {
         <div
           role="tablist"
           aria-label="Filter prompt categories"
-          className="mt-6 flex flex-wrap items-center gap-1.5 rounded-xl border border-white/8 bg-[#121614] p-1 w-fit"
+          className="mt-6 flex flex-wrap items-center gap-1.5 rounded-xl border border-[#27332B] bg-[#101512] p-1 w-fit"
         >
           {CATEGORIES.map((category) => {
             const active = selectedCategory === category;
@@ -52,8 +52,8 @@ export function ExploreView({ onSelectPrompt }: ExploreViewProps) {
                 onClick={() => setSelectedCategory(category)}
                 className={`h-9 rounded-lg px-3.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
                   active
-                    ? 'bg-[#22E56B] text-[#06120A]'
-                    : 'text-[#A8B4AE] hover:bg-white/6 hover:text-[#F1F5F3]'
+                    ? 'bg-[#B7FF45] text-[#090B0A]'
+                    : 'text-[#A8B4AE] hover:bg-white/6 hover:text-[#F5F7F4]'
                 }`}
               >
                 {category}
@@ -69,7 +69,7 @@ export function ExploreView({ onSelectPrompt }: ExploreViewProps) {
               key={item.id}
               type="button"
               onClick={() => onSelectPrompt(item.prompt, item.recommendedSearch)}
-              className="group flex flex-col justify-between rounded-2xl border border-white/8 bg-[#121614] p-5 text-left transition-all hover:border-[#22E56B]/45 hover:bg-[#171D1A] cursor-pointer"
+              className="group flex flex-col justify-between rounded-2xl border border-[#27332B] bg-[#101512] p-5 text-left transition-all hover:border-[#B7FF45]/45 hover:bg-[#171D1A] cursor-pointer"
             >
               <div>
                 <div className="flex items-center justify-between gap-2 text-xs text-[#7F8D86]">
@@ -78,25 +78,25 @@ export function ExploreView({ onSelectPrompt }: ExploreViewProps) {
                     {item.recommendedSearch && (
                       <>
                         <span aria-hidden="true">·</span>
-                        <span className="inline-flex items-center gap-1 text-[#49F287]">
+                        <span className="inline-flex items-center gap-1 text-[#C8FF6B]">
                           <Globe className="h-3 w-3" aria-hidden="true" />
                           Web Research
                         </span>
                       </>
                     )}
                   </span>
-                  <ArrowUpRight className="h-4 w-4 text-[#6E7B74] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#22E56B]" />
+                  <ArrowUpRight className="h-4 w-4 text-[#738077] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#B7FF45]" />
                 </div>
 
-                <h2 className="mt-3 font-display text-lg font-semibold text-[#F1F5F3] group-hover:text-[#49F287]">
+                <h2 className="mt-3 font-display text-lg font-semibold text-[#F5F7F4] group-hover:text-[#C8FF6B]">
                   {item.title}
                 </h2>
-                <p className="mt-1.5 text-sm leading-relaxed text-[#9AA7A0]">
+                <p className="mt-1.5 text-sm leading-relaxed text-[#A1ACA4]">
                   {item.description}
                 </p>
               </div>
 
-              <p className="mt-4 border-t border-white/8 pt-3 text-xs leading-relaxed text-[#7F8D86] line-clamp-2">
+              <p className="mt-4 border-t border-[#27332B] pt-3 text-xs leading-relaxed text-[#7F8D86] line-clamp-2">
                 “{item.prompt}”
               </p>
             </button>

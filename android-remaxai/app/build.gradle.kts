@@ -39,8 +39,8 @@ android {
         applicationId = "com.mx7.remaxai"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "2.0.0"
+        versionCode = 3
+        versionName = "3.0.0"
 
         // Points strictly to the secure server-side backend — NO Gemini API key is ever bundled in the APK.
         buildConfigField(

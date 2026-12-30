@@ -5,33 +5,34 @@
   --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --color-obsidian: #0A0C0B;
-  --color-charcoal: #0F1311;
-  --color-surface: #141917;
-  --color-surface-hover: #1A211E;
-  --color-surface-raised: #1D2521;
-  --color-hairline: rgba(255, 255, 255, 0.08);
-  --color-hairline-strong: rgba(255, 255, 255, 0.14);
-  --color-neon: #22E56B;
-  --color-neon-bright: #49F287;
-  --color-neon-deep: #15B852;
-  --color-ink: #F1F5F3;
-  --color-ink-muted: #9AA7A0;
-  --color-ink-subtle: #6E7B74;
+  --color-obsidian: #090B0A;
+  --color-charcoal: #101512;
+  --color-surface: #171F1A;
+  --color-surface-hover: #1E2822;
+  --color-surface-raised: #222D26;
+  --color-border-subtle: #27332B;
+  --color-lime: #B7FF45;
+  --color-lime-bright: #C8FF6B;
+  --color-mint: #63E6A2;
+  --color-ink: #F5F7F4;
+  --color-ink-muted: #A1ACA4;
+  --color-ink-subtle: #738077;
+  --color-danger: #FF626C;
+  --color-warning: #FFC45B;
 }
 
 @layer base {
   html {
-    background-color: #0A0C0B;
-    color: #F1F5F3;
+    background-color: #090B0A;
+    color: #F5F7F4;
     font-family: var(--font-sans);
     color-scheme: dark;
   }
 
   body {
-    background-color: #0A0C0B;
-    color: #F1F5F3;
-    letter-spacing: 0.01em;
+    background-color: #090B0A;
+    color: #F5F7F4;
+    letter-spacing: 0.008em;
   }
 
   h1, h2, h3, h4, h5, h6 {
@@ -40,11 +41,11 @@
   }
 
   button, a, input, textarea, select {
-    outline-color: #22E56B;
+    outline-color: #B7FF45;
   }
 }
 
-/* Custom subtle dark scrollbars */
+/* Refined dark scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -55,12 +56,12 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(161, 172, 164, 0.18);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(183, 255, 69, 0.35);
 }
 
 @keyframes remax-fade-up {
@@ -85,8 +86,25 @@
   }
 }
 
+@keyframes remax-badge-sheen {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
 .animate-fade-up {
   animation: remax-fade-up 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-badge-sheen {
+  background-size: 200% 200%;
+  animation: remax-badge-sheen 6s ease infinite;
 }
 
 .typing-dot {
@@ -103,6 +121,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .animate-fade-up,
+  .animate-badge-sheen,
   .typing-dot {
     animation: none;
     opacity: 1;

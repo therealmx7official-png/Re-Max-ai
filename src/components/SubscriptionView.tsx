@@ -1,278 +1,247 @@
-import { ArrowLeft, Check, Info, Zap } from 'lucide-react';
-import { type FormEvent, useState } from 'react';
-import type { UserPreferences } from '../types';
-import { isValidEmail, sanitizeEmail } from '../utils/chatLogic';
-
-const TURBO_BANNER_SRC = '/src/assets/images/turbo_pro_obsidian_banner_1798459749922.jpg';
+import { Check, Info, ShieldCheck } from 'lucide-react';
+import { useState } from 'react';
+import type { AuthUser, PlanConfig, PlanId } from '../types';
+import { TierBadge } from './TierBadge';
 
 interface SubscriptionViewProps {
-  preferences: UserPreferences;
-  onUpdatePreferences: (patch: Partial<UserPreferences>) => void;
+  plans: PlanConfig[];
+  user: AuthUser | null;
   onBackToChat: () => void;
+  onOpenProfile: () => void;
 }
 
-const COMPARISON_ROWS = [
-  {
-    feature: 'Daily usage limits',
-    free: 'Standard free-tier API quota',
-    pro: 'Higher monthly request limits',
-  },
-  {
-    feature: 'Queue & availability',
-    free: 'Standard shared access',
-    pro: 'Priority access during peak traffic',
-  },
-  {
-    feature: 'Response speed',
-    free: 'Standard streaming speed',
-    pro: 'Faster low-latency routing',
-  },
-  {
-    feature: 'Web research',
-    free: 'Basic live search when available',
-    pro: 'Advanced multi-source research workflows',
-  },
-  {
-    feature: 'Chat history',
-    free: 'Saved locally in your browser',
-    pro: 'Optional cloud sync (planned)',
-  },
-  {
-    feature: 'Billing required now',
-    free: 'No payment needed',
-    pro: 'Not active yet (preview only)',
-  },
-];
-
 export function SubscriptionView({
-  preferences,
-  onUpdatePreferences,
+  plans,
+  user,
   onBackToChat,
+  onOpenProfile,
 }: SubscriptionViewProps) {
-  const [email, setEmail] = useState(preferences.waitlistEmail || '');
-  const [formError, setFormError] = useState('');
-  const [bannerFailed, setBannerFailed] = useState(false);
+  const [requestMsg, setRequestMsg] = useState('');
+  const [requestError, setRequestError] = useState('');
+  const [submittingId, setSubmittingId] = useState<PlanId | null>(null);
 
-  const handleJoinWaitlist = (e: FormEvent) => {
-    e.preventDefault();
-    const cleaned = sanitizeEmail(email);
-    if (!isValidEmail(cleaned)) {
-      setFormError('Enter a valid email address to save your waitlist preview.');
+  const handleRequestPlan = async (planId: PlanId) => {
+    setRequestMsg('');
+    setRequestError('');
+    if (!user) {
+      onOpenProfile();
       return;
     }
-    setFormError('');
-    onUpdatePreferences({ waitlistJoined: true, waitlistEmail: cleaned });
+    if (user.isOwner) {
+      setRequestMsg('Your verified OWNER account already has every tier unlocked at no subscription charge.');
+      return;
+    }
+    setSubmittingId(planId);
+    try {
+      const res = await fetch('/api/subscriptions/request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ planId }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { message?: string };
+      if (!res.ok) {
+        setRequestError(data.message || 'Could not save plan request.');
+      } else {
+        setRequestMsg(
+          data.message ||
+            'Plan request recorded as pending. Paid plans activate only after verified payment.'
+        );
+      }
+    } catch {
+      setRequestError('Network error while submitting plan request.');
+    } finally {
+      setSubmittingId(null);
+    }
   };
 
   return (
-    <div className="flex-1 overflow-y-auto px-4 py-8 sm:px-8 sm:py-10">
-      <div className="mx-auto max-w-4xl space-y-8">
-        <div>
-          <button
-            type="button"
-            onClick={onBackToChat}
-            className="mb-5 inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-[#9AA7A0] transition-colors hover:bg-white/6 hover:text-[#F1F5F3] cursor-pointer"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>Back to Chat</span>
-          </button>
-
-          {/* Architectural hero banner */}
-          <div className="relative overflow-hidden rounded-3xl border border-white/10 bg-[#0F1311]">
-            {!bannerFailed ? (
-              <img
-                src={TURBO_BANNER_SRC}
-                alt="Dark obsidian architectural glass sculpture with subtle emerald rim lighting"
-                referrerPolicy="no-referrer"
-                onError={() => setBannerFailed(true)}
-                className="h-44 w-full object-cover object-center opacity-70 sm:h-52"
-              />
-            ) : (
-              <div className="h-44 w-full bg-gradient-to-br from-[#0A0C0B] via-[#101A14] to-[#0A0C0B] sm:h-52" />
-            )}
-            <div className="absolute inset-0 bg-gradient-to-t from-[#0D100F] via-[#0D100F]/65 to-transparent" />
-            <div className="absolute inset-x-0 bottom-0 p-6 sm:p-8">
-              <p className="text-xs font-medium text-[#49F287]">Planned Subscription · UI Preview Only</p>
-              <h1 className="mt-1.5 font-display text-3xl font-bold tracking-tight text-[#F5F9F7] sm:text-4xl">
-                REMAXai TURBO PRO
-              </h1>
-              <p className="mt-2 max-w-xl text-sm leading-relaxed text-[#BAC6BF]">
-                Built for power users who need higher usage limits, priority access, faster responses, and advanced research tools.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Payments Not Active Notice */}
-        <div
-          role="note"
-          className="flex items-start gap-3 rounded-2xl border border-[#22E56B]/25 bg-[#22E56B]/[0.06] p-4 text-sm text-[#DCEAE1]"
-        >
-          <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#22E56B]" />
-          <p className="leading-relaxed">
-            <strong className="font-semibold text-[#F5F9F7]">Payments are not active yet.</strong>{' '}
-            This page previews the planned ৳200/month TURBO PRO tier. No cards are collected and nobody is charged. REMAXai remains usable on the Free plan without a subscription.
+    <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-8 sm:py-8">
+      <div className="mx-auto max-w-6xl space-y-8">
+        <div className="space-y-2 border-b border-[#27332B] pb-6">
+          <p className="text-xs font-semibold tracking-wide text-[#B7FF45] uppercase">
+            REMAXai Membership Tiers · BDT Pricing
+          </p>
+          <h1 className="font-display text-3xl font-bold tracking-tight text-[#F5F7F4] sm:text-4xl">
+            Real backend upgrades, not renamed models
+          </h1>
+          <p className="max-w-2xl text-sm text-[#A1ACA4]">
+            Each tier maps directly to server-enforced model routing, Image Studio quality, monthly
+            Deep Research capacity, live voice allowances, and upload limits.
           </p>
         </div>
 
-        {/* Two-tier pricing cards */}
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 items-stretch">
-          {/* Free Tier */}
-          <div className="flex flex-col justify-between rounded-2xl border border-white/10 bg-[#121614] p-6">
-            <div>
-              <div className="flex items-center justify-between">
-                <h2 className="font-display text-xl font-semibold text-[#F1F5F3]">
-                  Free
-                </h2>
-                <span className="text-xs font-medium text-[#9AA7A0]">Active now</span>
-              </div>
-              <p className="mt-1 text-sm text-[#8D9B93]">For everyday chat and quick research</p>
-              <div className="mt-5 flex items-baseline gap-1">
-                <span className="font-display text-4xl font-bold text-[#F5F9F7] tabular-nums">
-                  ৳0
-                </span>
-                <span className="text-sm text-[#8D9B93]">/month</span>
-              </div>
-              <p className="mt-2 text-xs text-[#7F8D86]">
-                Uses free-tier Gemini API quotas. Subject to rate limits and not unlimited.
-              </p>
+        <div
+          role="note"
+          className="flex items-start gap-3 rounded-2xl border border-[#FFC45B]/35 bg-[#FFC45B]/10 p-4 text-xs text-[#FFE5B0]"
+        >
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#FFC45B]" />
+          <p className="leading-relaxed">
+            <strong>Automated payment gateways are not active yet.</strong> Submitting a plan records
+            a pending request only — no cards are charged and no paid tier activates through
+            unverified payments.
+          </p>
+        </div>
 
-              <ul className="mt-6 space-y-3 border-t border-white/8 pt-5 text-sm text-[#C7D2CC]">
-                <li className="flex items-start gap-2.5">
-                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#22E56B]" />
-                  <span>Multi-turn Gemini chat with streaming replies</span>
-                </li>
-                <li className="flex items-start gap-2.5">
-                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#22E56B]" />
-                  <span>Web Search toggle when free grounding is available</span>
-                </li>
-                <li className="flex items-start gap-2.5">
-                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#22E56B]" />
-                  <span>Local chat history, search, rename, delete, and export</span>
-                </li>
-                <li className="flex items-start gap-2.5">
-                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#22E56B]" />
-                  <span>No subscription or billing account required</span>
-                </li>
-              </ul>
-            </div>
-
-            <button
-              type="button"
-              onClick={onBackToChat}
-              className="mt-6 h-11 w-full rounded-xl border border-white/12 bg-white/5 text-sm font-medium text-[#F1F5F3] transition-colors hover:bg-white/10 cursor-pointer"
-            >
-              Continue on Free
-            </button>
+        {requestMsg && (
+          <div className="rounded-xl border border-[#63E6A2]/40 bg-[#63E6A2]/10 p-3.5 text-xs text-[#C6F9DE]">
+            {requestMsg}
           </div>
+        )}
+        {requestError && (
+          <div className="rounded-xl border border-[#FF626C]/40 bg-[#FF626C]/10 p-3.5 text-xs text-[#FFACB2]">
+            {requestError}
+          </div>
+        )}
 
-          {/* TURBO PRO Tier */}
-          <div className="flex flex-col justify-between rounded-2xl border border-[#22E56B]/45 bg-[#121814] p-6">
-            <div>
-              <div className="flex items-center justify-between">
-                <h2 className="inline-flex items-center gap-2 font-display text-xl font-bold text-[#F5F9F7]">
-                  <Zap className="h-4.5 w-4.5 text-[#22E56B]" aria-hidden="true" />
-                  <span>TURBO PRO</span>
-                </h2>
-                <span className="text-xs font-medium text-[#49F287]">Coming soon</span>
-              </div>
-              <p className="mt-1 text-sm text-[#9AA7A0]">For heavy daily work and deeper research</p>
-              <div className="mt-5 flex items-baseline gap-1">
-                <span className="font-display text-4xl font-bold text-[#F5F9F7] tabular-nums">
-                  ৳200
-                </span>
-                <span className="text-sm text-[#9AA7A0]">/month planned</span>
-              </div>
-              <p className="mt-2 text-xs text-[#8D9B93]">
-                Preview tier only — billing is disabled until paid API infrastructure is enabled.
-              </p>
+        {/* 6 Subscription Plan Cards */}
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {plans.map((plan) => {
+            const isCurrent = user ? user.planId === plan.id && !user.isOwner : plan.id === 'FREE';
+            const isHighlighted = plan.id === 'TURBOPRO' || plan.id === 'TURBO_ULTRA';
+            return (
+              <div
+                key={plan.id}
+                className={`flex flex-col justify-between rounded-2xl border p-5 transition-colors ${
+                  isHighlighted
+                    ? 'border-[#B7FF45]/45 bg-[#171F1A]'
+                    : 'border-[#27332B] bg-[#101512]'
+                }`}
+              >
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <TierBadge badge={plan.id} />
+                    {isCurrent && (
+                      <span className="text-[11px] font-semibold text-[#63E6A2]">Active</span>
+                    )}
+                    {user?.isOwner && (
+                      <span className="text-[11px] font-semibold text-[#B7FF45]">Unlocked</span>
+                    )}
+                  </div>
 
-              <ul className="mt-6 space-y-3 border-t border-white/10 pt-5 text-sm text-[#E2EBE6]">
-                <li className="flex items-start gap-2.5">
-                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#22E56B]" />
-                  <span>Higher usage limits across daily conversations</span>
-                </li>
-                <li className="flex items-start gap-2.5">
-                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#22E56B]" />
-                  <span>Priority access during high-demand periods</span>
-                </li>
-                <li className="flex items-start gap-2.5">
-                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#22E56B]" />
-                  <span>Faster responses with dedicated throughput</span>
-                </li>
-                <li className="flex items-start gap-2.5">
-                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#22E56B]" />
-                  <span>Advanced research features and richer source synthesis</span>
-                </li>
-              </ul>
-            </div>
+                  <div>
+                    <h2 className="font-display text-lg font-bold text-[#F5F7F4]">{plan.name}</h2>
+                    <p className="mt-0.5 text-xs text-[#A1ACA4]">{plan.tagline}</p>
+                  </div>
 
-            <div className="mt-6">
-              {preferences.waitlistJoined ? (
-                <div className="rounded-xl border border-[#22E56B]/35 bg-[#22E56B]/10 p-3.5 text-xs text-[#E4F8EB]">
-                  <p className="font-semibold">Waitlist preview saved locally</p>
-                  <p className="mt-1 text-[#B6D7C2]">
-                    Saved for <span className="font-mono">{preferences.waitlistEmail}</span>. No payment or remote registration was made.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => onUpdatePreferences({ waitlistJoined: false })}
-                    className="mt-2 text-xs font-medium text-[#49F287] hover:underline cursor-pointer"
-                  >
-                    Remove saved preview
-                  </button>
+                  <div className="flex items-baseline gap-1">
+                    <span className="font-display text-3xl font-bold text-[#F5F7F4] tabular-nums">
+                      ৳{plan.priceBdt.toLocaleString()}
+                    </span>
+                    <span className="text-xs text-[#A1ACA4]">/month</span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 rounded-xl border border-[#27332B] bg-[#090B0A] p-3 text-[11px]">
+                    <div>
+                      <span className="block text-[#738077]">Images</span>
+                      <span className="font-semibold text-[#F5F7F4] tabular-nums">
+                        {plan.monthlyImageLimit}/mo · {plan.imageQuality}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="block text-[#738077]">Research</span>
+                      <span className="font-semibold text-[#F5F7F4] tabular-nums">
+                        {plan.monthlyResearchLimit}/mo
+                      </span>
+                    </div>
+                    <div>
+                      <span className="block text-[#738077]">Voice</span>
+                      <span className="font-semibold text-[#F5F7F4] tabular-nums">
+                        {plan.monthlyVoiceMinutes} min/mo
+                      </span>
+                    </div>
+                    <div>
+                      <span className="block text-[#738077]">Max Upload</span>
+                      <span className="font-semibold text-[#F5F7F4] tabular-nums">
+                        {plan.maxUploadMb} MB
+                      </span>
+                    </div>
+                  </div>
+
+                  <ul className="space-y-2 border-t border-[#27332B] pt-4 text-xs text-[#DCE4DE]">
+                    {plan.features.map((feat) => (
+                      <li key={feat} className="flex items-start gap-2">
+                        <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B7FF45]" />
+                        <span>{feat}</span>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
-              ) : (
-                <form onSubmit={handleJoinWaitlist} className="space-y-2.5">
-                  <label htmlFor="waitlist-email" className="sr-only">
-                    Email address for TURBO PRO waitlist preview
-                  </label>
-                  <input
-                    id="waitlist-email"
-                    type="email"
-                    value={email}
-                    onChange={(e) => {
-                      setEmail(e.target.value);
-                      if (formError) setFormError('');
-                    }}
-                    placeholder="you@example.com"
-                    className="h-11 w-full rounded-xl border border-white/12 bg-[#0D100F] px-3.5 text-sm text-[#F1F5F3] placeholder:text-[#6E7B74] focus:border-[#22E56B]/60 focus:outline-none"
-                  />
-                  {formError && <p className="text-xs text-red-300">{formError}</p>}
-                  <button
-                    type="submit"
-                    className="h-11 w-full rounded-xl bg-[#22E56B] text-sm font-semibold text-[#06120A] transition-colors hover:bg-[#49F287] cursor-pointer"
-                  >
-                    Join Waitlist (No Charge)
-                  </button>
-                </form>
-              )}
-            </div>
-          </div>
+
+                <div className="mt-5">
+                  {plan.id === 'FREE' ? (
+                    <button
+                      type="button"
+                      onClick={onBackToChat}
+                      className="h-10 w-full rounded-xl border border-[#27332B] bg-[#090B0A] text-xs font-semibold text-[#F5F7F4] hover:border-[#63E6A2]/45 cursor-pointer"
+                    >
+                      Continue on FREE
+                    </button>
+                  ) : user?.isOwner ? (
+                    <div className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-[#B7FF45]/40 bg-[#B7FF45]/10 text-xs font-semibold text-[#B7FF45]">
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      OWNER Unlocked
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void handleRequestPlan(plan.id)}
+                      disabled={submittingId === plan.id}
+                      className={`h-10 w-full rounded-xl text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
+                        isHighlighted
+                          ? 'bg-[#B7FF45] text-[#090B0A] hover:bg-[#C8FF6B]'
+                          : 'border border-[#27332B] bg-[#171F1A] text-[#F5F7F4] hover:border-[#B7FF45]/50'
+                      }`}
+                    >
+                      {submittingId === plan.id
+                        ? 'Saving request…'
+                        : user
+                          ? 'Request Plan (Pending Verification)'
+                          : 'Sign in to Request'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
 
         {/* Comparison Table */}
-        <section className="overflow-hidden rounded-2xl border border-white/8 bg-[#121614]">
-          <div className="border-b border-white/8 px-5 py-4">
-            <h2 className="font-display text-lg font-semibold text-[#F1F5F3]">
-              Plan Comparison
+        <section className="overflow-hidden rounded-2xl border border-[#27332B] bg-[#101512]">
+          <div className="border-b border-[#27332B] px-5 py-4">
+            <h2 className="font-display text-base font-semibold text-[#F5F7F4]">
+              Tier Capability Matrix
             </h2>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[520px] text-left text-sm">
-              <thead>
-                <tr className="border-b border-white/8 text-xs text-[#8D9B93]">
-                  <th className="px-5 py-3 font-medium">Capability</th>
-                  <th className="px-5 py-3 font-medium">Free</th>
-                  <th className="px-5 py-3 font-medium text-[#49F287]">TURBO PRO (Planned)</th>
+            <table className="w-full min-w-[740px] text-left text-xs">
+              <thead className="border-b border-[#27332B] text-[#A1ACA4]">
+                <tr>
+                  <th className="px-4 py-3">Plan</th>
+                  <th className="px-4 py-3">Price</th>
+                  <th className="px-4 py-3">Model Tier</th>
+                  <th className="px-4 py-3">Image Quality</th>
+                  <th className="px-4 py-3">Priority</th>
+                  <th className="px-4 py-3">Ads</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/6">
-                {COMPARISON_ROWS.map((row) => (
-                  <tr key={row.feature}>
-                    <td className="px-5 py-3.5 font-medium text-[#E9F0EC]">{row.feature}</td>
-                    <td className="px-5 py-3.5 text-[#9AA7A0]">{row.free}</td>
-                    <td className="px-5 py-3.5 text-[#DCE4E0]">{row.pro}</td>
+              <tbody className="divide-y divide-[#27332B]/60">
+                {plans.map((p) => (
+                  <tr key={p.id}>
+                    <td className="px-4 py-3">
+                      <TierBadge badge={p.id} compact />
+                    </td>
+                    <td className="px-4 py-3 font-semibold text-[#F5F7F4] tabular-nums">
+                      ৳{p.priceBdt.toLocaleString()}/mo
+                    </td>
+                    <td className="px-4 py-3 text-[#A1ACA4]">{p.modelTierLabel}</td>
+                    <td className="px-4 py-3 capitalize text-[#63E6A2]">{p.imageQuality}</td>
+                    <td className="px-4 py-3 text-[#A1ACA4]">
+                      {p.priorityRouting ? 'Priority' : 'Standard'}
+                    </td>
+                    <td className="px-4 py-3 text-[#A1ACA4]">
+                      {p.adSupported ? 'Planned (inactive)' : 'Ad-free'}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -280,19 +249,17 @@ export function SubscriptionView({
           </div>
         </section>
 
-        {/* Transparent paid services breakdown */}
-        <section className="rounded-2xl border border-white/8 bg-[#121614] p-5 space-y-3">
-          <h2 className="font-display text-base font-semibold text-[#F1F5F3]">
-            Which services require payment when scaling?
+        {/* Revenue Architecture Transparency */}
+        <section className="rounded-2xl border border-[#27332B] bg-[#101512] p-5 space-y-2">
+          <h2 className="font-display text-sm font-semibold text-[#F5F7F4]">
+            Sustainable Platform Architecture
           </h2>
-          <p className="text-xs leading-relaxed text-[#9AA7A0]">
-            This build avoids paid billing wherever possible: the frontend, server, and local browser history run with zero required cloud database subscription. Only scaling beyond the free Gemini API quota—or turning on high-volume paid models, hosted cloud databases, or real payment gateways (such as bKash/Nagad/Stripe merchant accounts for the planned ৳200/month tier)—requires paid billing.
+          <p className="text-xs leading-relaxed text-[#A1ACA4]">
+            REMAXai is architected for clearly labeled non-intrusive free-tier advertising (inactive
+            until ad network integration), BDT monthly subscriptions, optional future image credit
+            packs, and team/business plans. Private conversations and uploaded images are never sold.
           </p>
         </section>
-
-        <footer className="pb-6 text-center text-xs text-[#6E7B74]">
-          REMAXai · Made By Mx7 Devlopments inc.
-        </footer>
       </div>
     </div>
   );

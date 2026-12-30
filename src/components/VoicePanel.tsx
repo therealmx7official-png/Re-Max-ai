@@ -207,13 +207,13 @@ export function VoicePanel({
       aria-modal="true"
       aria-label="REMAXai Voice Conversation"
     >
-      <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#111513] p-6 shadow-2xl">
+      <div className="w-full max-w-md rounded-2xl border border-[#27332B] bg-[#111513] p-6 shadow-2xl">
         <div className="flex items-center justify-between">
           <div>
             <h2 className="font-display text-lg font-semibold text-[#F5F9F7]">
               Voice Conversation
             </h2>
-            <p className="text-xs text-[#8D9B93]">
+            <p className="text-xs text-[#A1ACA4]">
               Live two-way audio with REMAXai
             </p>
           </div>
@@ -221,14 +221,14 @@ export function VoicePanel({
             type="button"
             onClick={onClose}
             aria-label="Close voice panel"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-[#9AA7A0] hover:bg-white/8 hover:text-[#F1F5F3] cursor-pointer"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-[#A1ACA4] hover:bg-white/8 hover:text-[#F5F7F4] cursor-pointer"
           >
             <X className="h-4.5 w-4.5" />
           </button>
         </div>
 
         {/* Language selector */}
-        <div className="mt-5 flex items-center gap-2 rounded-xl border border-white/8 bg-[#0B0E0D] p-1">
+        <div className="mt-5 flex items-center gap-2 rounded-xl border border-[#27332B] bg-[#0B0E0D] p-1">
           {([
             { id: 'en', label: 'English' },
             { id: 'bn', label: 'বাংলা (Bangla)' },
@@ -240,8 +240,8 @@ export function VoicePanel({
               onClick={() => onChangeLanguage(opt.id)}
               className={`flex-1 rounded-lg py-2 text-xs font-medium transition-colors cursor-pointer disabled:opacity-50 ${
                 language === opt.id
-                  ? 'bg-[#22E56B] text-[#06120A]'
-                  : 'text-[#9AA7A0] hover:text-[#F1F5F3]'
+                  ? 'bg-[#B7FF45] text-[#090B0A]'
+                  : 'text-[#A1ACA4] hover:text-[#F5F7F4]'
               }`}
             >
               {opt.label}
@@ -254,15 +254,15 @@ export function VoicePanel({
           <div
             className={`flex h-24 w-24 items-center justify-center rounded-full border transition-all ${
               status === 'speaking'
-                ? 'border-[#22E56B] bg-[#22E56B]/20 shadow-[0_0_40px_rgba(34,229,107,0.3)]'
+                ? 'border-[#B7FF45] bg-[#B7FF45]/20 shadow-[0_0_40px_rgba(34,229,107,0.3)]'
                 : status === 'listening'
-                  ? 'border-[#22E56B]/60 bg-[#22E56B]/10'
-                  : 'border-white/12 bg-[#161C19]'
+                  ? 'border-[#B7FF45]/60 bg-[#B7FF45]/10'
+                  : 'border-[#27332B] bg-[#161C19]'
             }`}
           >
             <Mic
               className={`h-9 w-9 ${
-                isActive ? 'text-[#22E56B]' : 'text-[#8D9B93]'
+                isActive ? 'text-[#B7FF45]' : 'text-[#A1ACA4]'
               }`}
             />
           </div>
@@ -295,15 +295,15 @@ export function VoicePanel({
         )}
 
         {(userTranscript || assistantTranscript) && (
-          <div className="mb-4 max-h-36 space-y-2 overflow-y-auto rounded-xl border border-white/8 bg-[#0B0E0D] p-3 text-xs">
+          <div className="mb-4 max-h-36 space-y-2 overflow-y-auto rounded-xl border border-[#27332B] bg-[#0B0E0D] p-3 text-xs">
             {userTranscript && (
-              <p className="text-[#9AA7A0]">
+              <p className="text-[#A1ACA4]">
                 <span className="font-semibold text-[#E8EEEC]">You:</span> {userTranscript}
               </p>
             )}
             {assistantTranscript && (
               <p className="text-[#C7D4CD]">
-                <span className="font-semibold text-[#49F287]">REMAXai:</span> {assistantTranscript}
+                <span className="font-semibold text-[#C8FF6B]">REMAXai:</span> {assistantTranscript}
               </p>
             )}
           </div>
@@ -315,7 +315,7 @@ export function VoicePanel({
             <button
               type="button"
               onClick={() => void startSession()}
-              className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-[#22E56B] px-5 text-sm font-semibold text-[#06120A] transition-colors hover:bg-[#49F287] cursor-pointer"
+              className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-[#B7FF45] px-5 text-sm font-semibold text-[#090B0A] transition-colors hover:bg-[#C8FF6B] cursor-pointer"
             >
               <Mic className="h-4 w-4" />
               <span>Start Voice Session</span>
@@ -325,7 +325,7 @@ export function VoicePanel({
               <button
                 type="button"
                 onClick={handleToggleMute}
-                className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-white/12 bg-[#1A211E] px-4 text-xs font-medium text-[#F1F5F3] hover:bg-[#232C28] cursor-pointer"
+                className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-[#27332B] bg-[#1A211E] px-4 text-xs font-medium text-[#F5F7F4] hover:bg-[#232C28] cursor-pointer"
               >
                 {muted ? <MicOff className="h-4 w-4 text-amber-300" /> : <Mic className="h-4 w-4" />}
                 <span>{muted ? 'Unmute' : 'Mute'}</span>
@@ -334,7 +334,7 @@ export function VoicePanel({
                 type="button"
                 onClick={handleInterrupt}
                 disabled={status !== 'speaking'}
-                className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-white/12 bg-[#1A211E] px-4 text-xs font-medium text-[#F1F5F3] hover:bg-[#232C28] disabled:opacity-40 cursor-pointer"
+                className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-[#27332B] bg-[#1A211E] px-4 text-xs font-medium text-[#F5F7F4] hover:bg-[#232C28] disabled:opacity-40 cursor-pointer"
               >
                 <VolumeX className="h-4 w-4" />
                 <span>Interrupt</span>

@@ -12,11 +12,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.Button
@@ -25,295 +24,266 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mx7.remaxai.ui.RemaxUiState
+import com.mx7.remaxai.ui.components.RemaxBadgeTier
+import com.mx7.remaxai.ui.components.TierBadge
 import com.mx7.remaxai.ui.theme.Charcoal
-import com.mx7.remaxai.ui.theme.ErrorText
 import com.mx7.remaxai.ui.theme.Hairline
-import com.mx7.remaxai.ui.theme.HairlineStrong
 import com.mx7.remaxai.ui.theme.InkLight
 import com.mx7.remaxai.ui.theme.InkMuted
 import com.mx7.remaxai.ui.theme.InkSubtle
 import com.mx7.remaxai.ui.theme.NeonGreen
-import com.mx7.remaxai.ui.theme.NeonGreenBright
 import com.mx7.remaxai.ui.theme.Obsidian
-import com.mx7.remaxai.util.NetworkUtils
+import com.mx7.remaxai.ui.theme.SecondaryMint
+import com.mx7.remaxai.ui.theme.SurfaceDark
+import com.mx7.remaxai.ui.theme.WarningBg
+import com.mx7.remaxai.ui.theme.WarningBorder
+import com.mx7.remaxai.ui.theme.WarningText
+
+private data class NativePlanCardData(
+    val tier: RemaxBadgeTier,
+    val name: String,
+    val priceBdt: Int,
+    val tagline: String,
+    val modelTier: String,
+    val imageSpec: String,
+    val researchSpec: String,
+    val voiceSpec: String,
+    val highlighted: Boolean = false,
+    val perks: List<String>
+)
+
+private val REMAX_PLANS = listOf(
+    NativePlanCardData(
+        tier = RemaxBadgeTier.FREE,
+        name = "FREE",
+        priceBdt = 0,
+        tagline = "Everyday chat and starter Image Studio",
+        modelTier = "Fast Core Model",
+        imageSpec = "5 imgs/mo · standard",
+        researchSpec = "3 reports/mo",
+        voiceSpec = "10 min/mo",
+        perks = listOf("Quick & Think streaming chat", "Basic image editing & prompt enhancer", "Ad-supported (inactive until configured)")
+    ),
+    NativePlanCardData(
+        tier = RemaxBadgeTier.TURBOPRO,
+        name = "TURBOPRO",
+        priceBdt = 200,
+        tagline = "Ad-free daily work with stronger analysis",
+        modelTier = "Enhanced Reasoning",
+        imageSpec = "30 imgs/mo · medium",
+        researchSpec = "20 reports/mo",
+        voiceSpec = "45 min/mo",
+        highlighted = true,
+        perks = listOf("Ad-free experience", "Upgraded Think reasoning model", "All aspect ratios unlocked")
+    ),
+    NativePlanCardData(
+        tier = RemaxBadgeTier.TURBOPRO_S06,
+        name = "TURBOPRO S06",
+        priceBdt = 450,
+        tagline = "Balanced creator & research tier",
+        modelTier = "Series 06 Reasoning",
+        imageSpec = "75 imgs/mo · medium",
+        researchSpec = "45 reports/mo",
+        voiceSpec = "90 min/mo",
+        perks = listOf("Flagship Deep Research synthesis", "Reference-image editing workflows", "Priority routing")
+    ),
+    NativePlanCardData(
+        tier = RemaxBadgeTier.TURBOPRO_S07,
+        name = "TURBOPRO S07",
+        priceBdt = 750,
+        tagline = "High-quality visuals & technical workflows",
+        modelTier = "Series 07 High-Precision",
+        imageSpec = "140 imgs/mo · high",
+        researchSpec = "90 reports/mo",
+        voiceSpec = "160 min/mo",
+        perks = listOf("High-quality Image Studio unlocked", "Expanded file & code analysis", "Priority throughput")
+    ),
+    NativePlanCardData(
+        tier = RemaxBadgeTier.TURBOMAX,
+        name = "TURBOMAX",
+        priceBdt = 1200,
+        tagline = "Heavy daily capacity for builders",
+        modelTier = "Max Reasoning Capacity",
+        imageSpec = "300 imgs/mo · high",
+        researchSpec = "200 reports/mo",
+        voiceSpec = "320 min/mo",
+        perks = listOf("Flagship model on every mode", "Largest standard priority queue", "Up to 20 MB upload support")
+    ),
+    NativePlanCardData(
+        tier = RemaxBadgeTier.TURBO_ULTRA,
+        name = "TURBO ULTRA",
+        priceBdt = 2000,
+        tagline = "Flagship capacity across every studio",
+        modelTier = "Ultra Flagship Suite",
+        imageSpec = "650 imgs/mo · high",
+        researchSpec = "500 reports/mo",
+        voiceSpec = "700 min/mo",
+        highlighted = true,
+        perks = listOf("Maximum supported context & capacity", "Top priority routing & early releases", "All studio features unlocked")
+    )
+)
 
 @Composable
 fun SubscriptionScreen(
-    state: RemaxUiState,
-    onJoinWaitlist: (String) -> Unit,
-    onLeaveWaitlist: () -> Unit,
+    @Suppress("UNUSED_PARAMETER") state: RemaxUiState,
+    @Suppress("UNUSED_PARAMETER") onJoinWaitlist: (String) -> Unit,
+    @Suppress("UNUSED_PARAMETER") onLeaveWaitlist: () -> Unit,
     onBackToChat: () -> Unit
 ) {
-    var email by remember(state.preferences.waitlistEmail) {
-        mutableStateOf(state.preferences.waitlistEmail)
-    }
-    var errorMsg by remember { mutableStateOf("") }
-
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(Obsidian),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Hero header
         item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(Color(0xFF101914), Charcoal)
-                        )
-                    )
-                    .border(1.dp, HairlineStrong, RoundedCornerShape(22.dp))
-                    .padding(22.dp)
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "Planned Subscription · UI Preview Only",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = NeonGreenBright
+                    text = "REMAXai MEMBERSHIP · BDT PRICING",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = NeonGreen
                 )
-                Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "REMAXai TURBO PRO",
+                    text = "6 Real Capability Tiers",
                     style = MaterialTheme.typography.headlineSmall
                 )
-                Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Built for heavier daily usage, priority access, faster responses, and advanced research workflows.",
+                    text = "Badges and entitlements are verified on the backend. Paid plans are never activated through unverified payments.",
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
         }
 
-        // Honest payment notice
         item {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(NeonGreen.copy(alpha = 0.08f))
-                    .border(1.dp, NeonGreen.copy(alpha = 0.3f), RoundedCornerShape(16.dp))
-                    .padding(14.dp),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(WarningBg)
+                    .border(1.dp, WarningBorder, RoundedCornerShape(14.dp))
+                    .padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.Top
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Info,
                     contentDescription = null,
-                    tint = NeonGreen,
+                    tint = WarningText,
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = "Payments are not active yet. This screen previews the planned ৳200/month tier. No card details are collected and no charges occur. REMAXai remains usable on the Free plan.",
-                    fontSize = 12.5.sp,
-                    lineHeight = 18.sp,
-                    color = Color(0xFFDCEAE1)
+                    text = "Payment gateways are not active yet. Sign in via GitHub on the web dashboard to verify your account badge or OWNER access (therealmx7official-png).",
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    color = WarningText
                 )
             }
         }
 
-        // Free tier card
-        item {
+        items(REMAX_PLANS, key = { it.name }) { plan ->
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Charcoal)
-                    .border(1.dp, HairlineStrong, RoundedCornerShape(20.dp))
-                    .padding(20.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(if (plan.highlighted) SurfaceDark else Charcoal)
+                    .border(
+                        width = 1.dp,
+                        color = if (plan.highlighted) NeonGreen.copy(alpha = 0.5f) else Hairline,
+                        shape = RoundedCornerShape(18.dp)
+                    )
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Free", style = MaterialTheme.typography.titleLarge)
-                    Text("Active now", fontSize = 12.sp, color = InkMuted)
+                    TierBadge(tier = plan.tier)
+                    Text(
+                        text = plan.modelTier,
+                        fontSize = 11.sp,
+                        color = SecondaryMint,
+                        fontWeight = FontWeight.Medium
+                    )
                 }
-                Spacer(modifier = Modifier.height(8.dp))
+
+                Column {
+                    Text(plan.name, style = MaterialTheme.typography.titleLarge)
+                    Text(plan.tagline, fontSize = 12.5.sp, color = InkMuted)
+                }
+
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Text("৳0", fontSize = 36.sp, fontWeight = FontWeight.Bold, color = InkLight)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("/month", fontSize = 14.sp, color = InkMuted, modifier = Modifier.padding(bottom = 6.dp))
+                    Text(
+                        text = "৳${plan.priceBdt}",
+                        fontSize = 30.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = InkLight
+                    )
+                    Text(
+                        text = " / month",
+                        fontSize = 12.5.sp,
+                        color = InkMuted,
+                        modifier = Modifier.padding(bottom = 5.dp)
+                    )
                 }
+
                 Text(
-                    "Uses free-tier Gemini API quotas. Subject to rate limits and not unlimited.",
-                    fontSize = 12.sp,
+                    text = "${plan.imageSpec}  ·  ${plan.researchSpec}  ·  ${plan.voiceSpec}",
+                    fontSize = 11.5.sp,
                     color = InkSubtle
                 )
-                Spacer(modifier = Modifier.height(14.dp))
-                HorizontalDivider(color = Hairline)
-                Spacer(modifier = Modifier.height(14.dp))
-                FeatureLine("Multi-turn Gemini chat with streaming replies")
-                FeatureLine("Web Search toggle when free grounding is available")
-                FeatureLine("Local history, search, rename, delete, and export")
-                FeatureLine("No subscription or billing required")
-                Spacer(modifier = Modifier.height(16.dp))
-                OutlinedButton(
-                    onClick = onBackToChat,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                ) {
-                    Text("Continue on Free", color = InkLight, fontWeight = FontWeight.Medium)
-                }
-            }
-        }
 
-        // TURBO PRO card
-        item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Color(0xFF111914))
-                    .border(1.dp, NeonGreen.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
-                    .padding(20.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                HorizontalDivider(color = Hairline)
+
+                plan.perks.forEach { perk ->
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Bolt,
+                            imageVector = Icons.Rounded.Check,
                             contentDescription = null,
                             tint = NeonGreen,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(16.dp).padding(top = 2.dp)
                         )
-                        Text("TURBO PRO", style = MaterialTheme.typography.titleLarge)
+                        Text(perk, fontSize = 13.sp, color = Color(0xFFDFE7E2))
                     }
-                    Text("Coming soon", fontSize = 12.sp, color = NeonGreenBright)
                 }
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text("৳200", fontSize = 36.sp, fontWeight = FontWeight.Bold, color = InkLight)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("/month planned", fontSize = 14.sp, color = InkMuted, modifier = Modifier.padding(bottom = 6.dp))
-                }
-                Text(
-                    "Preview only — billing is disabled until paid services are explicitly enabled.",
-                    fontSize = 12.sp,
-                    color = InkMuted
-                )
-                Spacer(modifier = Modifier.height(14.dp))
-                HorizontalDivider(color = Hairline)
-                Spacer(modifier = Modifier.height(14.dp))
-                FeatureLine("Higher usage limits across daily conversations")
-                FeatureLine("Priority access during high-demand periods")
-                FeatureLine("Faster responses with dedicated throughput")
-                FeatureLine("Advanced research features and source synthesis")
-                Spacer(modifier = Modifier.height(16.dp))
 
-                if (state.preferences.waitlistJoined) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(NeonGreen.copy(alpha = 0.1f))
-                            .border(1.dp, NeonGreen.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                            .padding(14.dp)
+                Spacer(modifier = Modifier.height(2.dp))
+                if (plan.tier == RemaxBadgeTier.FREE) {
+                    OutlinedButton(
+                        onClick = onBackToChat,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().height(44.dp)
                     ) {
-                        Text(
-                            "Waitlist preview saved locally",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = InkLight
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = state.preferences.waitlistEmail,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 12.sp,
-                            color = NeonGreenBright
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            "No payment or remote registration was made.",
-                            fontSize = 11.5.sp,
-                            color = InkMuted
-                        )
-                        TextButton(
-                            onClick = onLeaveWaitlist,
-                            contentPadding = PaddingValues(0.dp)
-                        ) {
-                            Text("Remove preview", color = NeonGreenBright, fontSize = 12.sp)
-                        }
+                        Text("Continue on FREE", color = InkLight)
                     }
                 } else {
-                    OutlinedTextField(
-                        value = email,
-                        onValueChange = {
-                            email = it
-                            if (errorMsg.isNotEmpty()) errorMsg = ""
-                        },
-                        placeholder = { Text("you@example.com", color = InkSubtle) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = Obsidian,
-                            unfocusedContainerColor = Obsidian,
-                            focusedBorderColor = NeonGreen,
-                            unfocusedBorderColor = HairlineStrong,
-                            focusedTextColor = InkLight,
-                            unfocusedTextColor = InkLight,
-                            cursorColor = NeonGreen
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (errorMsg.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(errorMsg, fontSize = 12.sp, color = ErrorText)
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
                     Button(
-                        onClick = {
-                            if (NetworkUtils.isValidEmail(email)) {
-                                errorMsg = ""
-                                onJoinWaitlist(email)
-                            } else {
-                                errorMsg = "Enter a valid email address."
-                            }
-                        },
-                        shape = RoundedCornerShape(14.dp),
+                        onClick = onBackToChat,
+                        shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = NeonGreen,
-                            contentColor = Color(0xFF06120A)
+                            containerColor = if (plan.highlighted) NeonGreen else Charcoal,
+                            contentColor = if (plan.highlighted) Obsidian else InkLight
                         ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
+                        modifier = Modifier.fillMaxWidth().height(44.dp)
                     ) {
-                        Text("Join Waitlist (No Charge)", fontWeight = FontWeight.SemiBold)
+                        Text("Pending Payment Verification", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
                     }
                 }
             }
@@ -325,31 +295,8 @@ fun SubscriptionScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = InkSubtle,
                 textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 8.dp)
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
             )
         }
-    }
-}
-
-@Composable
-private fun FeatureLine(text: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.Check,
-            contentDescription = null,
-            tint = NeonGreen,
-            modifier = Modifier
-                .padding(top = 2.dp)
-                .size(16.dp)
-        )
-        Text(text, fontSize = 13.5.sp, lineHeight = 20.sp, color = Color(0xFFDCE4E0))
     }
 }

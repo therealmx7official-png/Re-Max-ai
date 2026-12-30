@@ -354,7 +354,7 @@ fun RemaxDrawerContent(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Upgrade to TURBO PRO",
+                        text = "Membership Plans",
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = InkLight,
@@ -362,7 +362,7 @@ fun RemaxDrawerContent(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "Planned · ৳200/month",
+                        text = "FREE to TURBO ULTRA · BDT",
                         fontSize = 11.sp,
                         color = InkMuted
                     )

@@ -16,16 +16,16 @@ function CodeBlock({ language, content }: { language: string; content: string })
   };
 
   return (
-    <div className="my-3 overflow-hidden rounded-xl border border-white/10 bg-[#0D100F]">
-      <div className="flex items-center justify-between border-b border-white/8 px-3.5 py-2 text-xs text-[#9AA7A0]">
+    <div className="my-3 overflow-hidden rounded-xl border border-[#27332B] bg-[#101512]">
+      <div className="flex items-center justify-between border-b border-[#27332B] px-3.5 py-2 text-xs text-[#A1ACA4]">
         <span className="font-mono">{language || 'code'}</span>
         <button
           type="button"
           onClick={handleCopy}
           aria-label="Copy code snippet"
-          className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-[#9AA7A0] transition-colors hover:bg-white/6 hover:text-[#F1F5F3] cursor-pointer"
+          className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-[#A1ACA4] transition-colors hover:bg-white/6 hover:text-[#F5F7F4] cursor-pointer"
         >
-          {copied ? <Check className="h-3.5 w-3.5 text-[#22E56B]" /> : <Copy className="h-3.5 w-3.5" />}
+          {copied ? <Check className="h-3.5 w-3.5 text-[#B7FF45]" /> : <Copy className="h-3.5 w-3.5" />}
           <span>{copied ? 'Copied' : 'Copy'}</span>
         </button>
       </div>
@@ -63,7 +63,7 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
               href={cleanUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-[#49F287] underline decoration-[#22E56B]/40 underline-offset-2 transition-colors hover:decoration-[#49F287]"
+              className="text-[#C8FF6B] underline decoration-[#B7FF45]/40 underline-offset-2 transition-colors hover:decoration-[#C8FF6B]"
             >
               {label}
             </a>
@@ -78,7 +78,7 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
       nodes.push(
         <code
           key={key}
-          className="rounded-md border border-white/10 bg-white/6 px-1.5 py-0.5 font-mono text-[0.875em] text-[#DDFCE7]"
+          className="rounded-md border border-[#27332B] bg-white/6 px-1.5 py-0.5 font-mono text-[0.875em] text-[#DDFCE7]"
         >
           {token.slice(1, -1)}
         </code>
@@ -135,14 +135,14 @@ export function MarkdownRenderer({ content }: { content: string }) {
               );
             }
             return (
-              <h4 key={key} className="pt-1 font-display text-[15.5px] font-semibold text-[#F1F5F3]">
+              <h4 key={key} className="pt-1 font-display text-[15.5px] font-semibold text-[#F5F7F4]">
                 {renderInline(block.text, key)}
               </h4>
             );
           }
           case 'ul':
             return (
-              <ul key={key} className="space-y-1.5 pl-5 list-disc marker:text-[#22E56B]/80">
+              <ul key={key} className="space-y-1.5 pl-5 list-disc marker:text-[#B7FF45]/80">
                 {block.items.map((item, i) => (
                   <li key={`${key}-li-${i}`}>{renderInline(item, `${key}-li-${i}`)}</li>
                 ))}
@@ -150,7 +150,7 @@ export function MarkdownRenderer({ content }: { content: string }) {
             );
           case 'ol':
             return (
-              <ol key={key} className="space-y-1.5 pl-5 list-decimal marker:text-[#9AA7A0] marker:tabular-nums">
+              <ol key={key} className="space-y-1.5 pl-5 list-decimal marker:text-[#A1ACA4] marker:tabular-nums">
                 {block.items.map((item, i) => (
                   <li key={`${key}-ol-${i}`}>{renderInline(item, `${key}-ol-${i}`)}</li>
                 ))}
@@ -160,13 +160,13 @@ export function MarkdownRenderer({ content }: { content: string }) {
             return (
               <blockquote
                 key={key}
-                className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-[#BAC6BF] italic"
+                className="rounded-xl border border-[#27332B] bg-white/[0.03] px-4 py-3 text-[#BAC6BF] italic"
               >
                 {renderInline(block.text, key)}
               </blockquote>
             );
           case 'hr':
-            return <hr key={key} className="my-4 border-white/10" />;
+            return <hr key={key} className="my-4 border-[#27332B]" />;
           case 'paragraph':
           default:
             return (
