@@ -22,7 +22,12 @@ val releaseKeyAlias: String? =
 val releaseKeyPassword: String? =
     keystoreProperties.getProperty("keyPassword") ?: System.getenv("REMAXAI_KEY_PASSWORD")
 
-val releaseStoreFile = releaseStoreFilePath?.takeIf { it.isNotBlank() }?.let { rootProject.file(it) }
+val releaseStoreFile = releaseStoreFilePath
+    ?.takeIf { it.isNotBlank() }
+    ?.let { path ->
+        val candidate = java.io.File(path)
+        if (candidate.isAbsolute) candidate else rootProject.file(path)
+    }
 
 val hasReleaseSigning =
     releaseStoreFile != null &&

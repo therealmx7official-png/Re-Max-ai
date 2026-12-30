@@ -27,6 +27,9 @@ import {
   isOpenAiModel,
   normalizeMode,
   parseAndValidateImageBase64,
+  resolveOpenAiModelForMode,
+  sanitizeProviderMessage,
+  supportsReasoningEffort,
   validateImageSize,
 } from '../../server/openai';
 import { SlidingWindowRateLimiter } from '../../server/rateLimit';
@@ -189,13 +192,33 @@ test('classifyGeminiError returns clear actionable error classifications', () =>
 });
 
 test('OpenAI model helpers, citation extraction, and error classification work safely', () => {
+  assert.equal(isOpenAiModel('gpt-4.1'), true);
   assert.equal(isOpenAiModel('gpt-6-luna'), true);
   assert.equal(isOpenAiModel('gpt-6.2-sol'), true);
   assert.equal(isOpenAiModel('gemini-helium'), false);
+  assert.equal(isOpenAiModelId('gpt-4.1'), true);
   assert.equal(isOpenAiModelId('gpt-6.2-sol'), true);
+  assert.equal(supportsReasoningEffort('gpt-4.1'), false);
+  assert.equal(supportsReasoningEffort('gpt-4o'), false);
+  assert.equal(supportsReasoningEffort('gpt-6-luna'), true);
+  assert.equal(supportsReasoningEffort('o3-mini'), true);
+  assert.equal(
+    sanitizeProviderMessage('Incorrect API key provided: sk-proj-abc1234567890xyz'),
+    'Incorrect API key provided: [REDACTED_KEY]'
+  );
+  assert.equal(
+    sanitizeProviderMessage('Incorrect API key provided: dummyvalue. Check account.'),
+    'Incorrect API key provided: [REDACTED_KEY]. Check account.'
+  );
+  assert.equal(getModelLabel('gpt-4.1'), 'GPT-4.1');
   assert.equal(getModelLabel('gpt-6-luna'), 'Fast');
   assert.equal(getModelShortLabel('gpt-6.2-sol'), 'Advanced');
   assert.equal(getModelShortLabel('gemini-3.5-flash-lite'), 'Standard');
+  const prevQuick = process.env['OPENAI_QUICK_MODEL'];
+  process.env['OPENAI_QUICK_MODEL'] = '1216';
+  assert.equal(resolveOpenAiModelForMode('quick'), 'gpt-4.1');
+  if (prevQuick === undefined) delete process.env['OPENAI_QUICK_MODEL'];
+  else process.env['OPENAI_QUICK_MODEL'] = prevQuick;
   assert.equal(getModeLabel('quick'), 'Quick');
   assert.equal(getModeLabel('think'), 'Think');
   assert.equal(getModeLabel('research'), 'Deep Research');

@@ -70,18 +70,18 @@ enum class RemaxModel(
     val description: String
 ) {
     FLASH_LITE(
-        apiId = "gpt-6-luna",
+        apiId = "gpt-4.1",
         displayName = "Fast",
         shortName = "Fast",
         tierLabel = "Balanced speed",
-        description = "Fast streaming replies and low resource usage."
+        description = "Fast streaming replies powered by GPT-4.1."
     ),
     HELIUM(
-        apiId = "gpt-6.2-sol",
+        apiId = "gpt-4.1",
         displayName = "Advanced",
         shortName = "Advanced",
         tierLabel = "Deeper analysis",
-        description = "Stronger reasoning for complex technical problems."
+        description = "Structured analysis and reasoning powered by GPT-4.1."
     )
 }
 

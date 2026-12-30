@@ -31,8 +31,10 @@ import {
   OPENAI_IMAGES_EDIT_URL,
   OPENAI_IMAGES_GEN_URL,
   OPENAI_MODELS,
+  OPENAI_PRIMARY_MODEL,
   OPENAI_REALTIME_SECRETS_URL,
   OPENAI_RESPONSES_URL,
+  buildOpenAiHeaders,
   buildRemaxIdentityInstructions,
   buildVoiceInstructions,
   classifyOpenAiError,
@@ -41,10 +43,13 @@ import {
   isOpenAiModel,
   normalizeMode,
   parseAndValidateImageBase64,
+  probeOpenAiAuth,
   resolveAllowedImageQuality,
   resolveOpenAiImageModel,
   resolveOpenAiModelForMode,
   resolveOpenAiRealtimeModel,
+  sanitizeProviderMessage,
+  supportsReasoningEffort,
   validateImageSize,
 } from './server/openai.ts';
 import { estimateUsageCostUsd, isValidPlanId, resolvePlanById } from './server/plans.ts';
@@ -289,34 +294,51 @@ async function runOpenAiResponsesStream(params: {
 
     const reasoningEffort = mode === 'research' ? 'high' : mode === 'think' ? 'medium' : 'low';
 
+    const requestBody: Record<string, unknown> = {
+      model: modelId,
+      instructions,
+      input: openAiInput,
+      store: false,
+      stream: true,
+    };
+    if (supportsReasoningEffort(modelId)) {
+      requestBody['reasoning'] = { effort: reasoningEffort };
+    }
+    if (effectiveSearch) {
+      requestBody['tools'] = [{ type: 'web_search' }];
+    }
+
     const upstream = await fetch(OPENAI_RESPONSES_URL, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${openAiKey}`,
-      },
-      body: JSON.stringify({
-        model: modelId,
-        instructions,
-        input: openAiInput,
-        store: false,
-        stream: true,
-        reasoning: { effort: reasoningEffort },
-        ...(effectiveSearch ? { tools: [{ type: 'web_search' }] } : {}),
-      }),
+      headers: buildOpenAiHeaders(openAiKey),
+      body: JSON.stringify(requestBody),
       signal: controller.signal,
     });
 
     if (!upstream.ok) {
       let errMsg = `AI service returned HTTP ${upstream.status}`;
+      let errCode = `HTTP_${upstream.status}`;
+      let errType: string | null = null;
       try {
-        const errJson = (await upstream.json()) as { error?: { message?: unknown } };
+        const errJson = (await upstream.json()) as {
+          error?: { message?: unknown; code?: unknown; type?: unknown };
+        };
         if (typeof errJson?.error?.message === 'string' && errJson.error.message.trim()) {
           errMsg = errJson.error.message.trim();
         }
+        if (typeof errJson?.error?.code === 'string') errCode = errJson.error.code;
+        if (typeof errJson?.error?.type === 'string') errType = errJson.error.type;
       } catch {
         // Keep generic message
       }
+      console.warn('[REMAXai] OpenAI upstream error:', {
+        status: upstream.status,
+        code: errCode,
+        type: errType,
+        model: modelId,
+        mode,
+        message: sanitizeProviderMessage(errMsg),
+      });
       const classified = classifyOpenAiError(upstream.status, errMsg, effectiveSearch);
       db.recordUsage({
         userId: user?.id ?? null,
@@ -530,6 +552,7 @@ async function startServer() {
       ok: true,
       service: 'REMAXai',
       primaryProvider: openaiConfigured ? 'openai' : 'gemini',
+      primaryModel: OPENAI_PRIMARY_MODEL,
       geminiConfigured,
       openaiConfigured,
       githubOAuthConfigured,
@@ -560,6 +583,21 @@ async function startServer() {
         voicePer10Min: FREE_FIRST_LIMITS.voice.maxRequests,
       },
     });
+  });
+
+  // Safe, secret-free OpenAI authentication & gpt-4.1 access check
+  app.get('/api/health/openai', async (req: Request, res: Response) => {
+    const check = rateLimiter.check(`health-openai:${getClientKey(req)}`, {
+      windowMs: 60_000,
+      maxRequests: 12,
+    });
+    if (!check.allowed) {
+      res.status(429).json({ ok: false, errorCode: 'RATE_LIMIT', message: 'Wait a moment before retrying.' });
+      return;
+    }
+    const probe = await probeOpenAiAuth(OPENAI_PRIMARY_MODEL);
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(probe.ok ? 200 : probe.configured ? 200 : 503).json(probe);
   });
 
   // ---------------------------------------------------------------------------
@@ -1082,10 +1120,7 @@ async function startServer() {
     try {
       const upstream = await fetch(OPENAI_RESPONSES_URL, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${openAiKey}`,
-        },
+        headers: buildOpenAiHeaders(openAiKey),
         body: JSON.stringify({
           model: resolveOpenAiModelForMode('quick'),
           store: false,
@@ -1188,10 +1223,7 @@ async function startServer() {
     try {
       const upstream = await fetch(OPENAI_IMAGES_GEN_URL, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${openAiKey}`,
-        },
+        headers: buildOpenAiHeaders(openAiKey),
         body: JSON.stringify({ model, prompt, size, quality, n: 1 }),
         signal: controller.signal,
       });
@@ -1350,7 +1382,7 @@ async function startServer() {
 
       const upstream = await fetch(OPENAI_IMAGES_EDIT_URL, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${openAiKey}` },
+        headers: buildOpenAiHeaders(openAiKey, false),
         body: form,
         signal: controller.signal,
       });
@@ -1472,10 +1504,7 @@ async function startServer() {
     try {
       const upstream = await fetch(OPENAI_REALTIME_SECRETS_URL, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${openAiKey}`,
-        },
+        headers: buildOpenAiHeaders(openAiKey),
         body: JSON.stringify({
           session: {
             type: 'realtime',

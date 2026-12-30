@@ -8,7 +8,10 @@ import type {
 } from '../src/types.ts';
 import { getDomainFromUrl, isSafeHttpUrl, type NormalizedApiError } from './gemini.ts';
 
+export const OPENAI_PRIMARY_MODEL: AllowedModel = 'gpt-4.1';
+
 export const OPENAI_MODELS: readonly AllowedModel[] = [
+  'gpt-4.1',
   'gpt-6-luna',
   'gpt-6.2-sol',
 ] as const;
@@ -19,6 +22,7 @@ export const ALLOWED_MODES: readonly IntelligenceMode[] = [
   'research',
 ] as const;
 
+export const OPENAI_MODELS_URL = 'https://api.openai.com/v1/models';
 export const OPENAI_RESPONSES_URL = 'https://api.openai.com/v1/responses';
 export const OPENAI_IMAGES_GEN_URL = 'https://api.openai.com/v1/images/generations';
 export const OPENAI_IMAGES_EDIT_URL = 'https://api.openai.com/v1/images/edits';
@@ -39,8 +43,12 @@ const STYLE_INSTRUCTIONS: Record<ResponseStyle, string> = {
     'Respond with engineering precision, covering edge cases, constraints, and clean runnable examples where relevant.',
 };
 
-export function isOpenAiModel(model: string): model is 'gpt-6-luna' | 'gpt-6.2-sol' {
-  return model === 'gpt-6-luna' || model === 'gpt-6.2-sol';
+export function isOpenAiModel(model: string): model is 'gpt-4.1' | 'gpt-6-luna' | 'gpt-6.2-sol' {
+  return model === 'gpt-4.1' || model === 'gpt-6-luna' || model === 'gpt-6.2-sol';
+}
+
+export function supportsReasoningEffort(modelId: string): boolean {
+  return /^(o1|o3|o4|gpt-5|gpt-6)/i.test(modelId.trim());
 }
 
 export function normalizeMode(raw: unknown): IntelligenceMode {
@@ -50,12 +58,249 @@ export function normalizeMode(raw: unknown): IntelligenceMode {
   return 'quick';
 }
 
-export function getOpenAiApiKey(): string | null {
-  const apiKey = process.env['OPENAI_API_KEY']?.trim();
-  if (!apiKey || apiKey === 'MY_OPENAI_API_KEY') {
-    return null;
+export interface OpenAiKeyMetadata {
+  present: boolean;
+  isPlaceholder: boolean;
+  format: 'missing' | 'placeholder' | 'sk-proj' | 'sk-svcacct' | 'sk-admin' | 'sk' | 'other';
+  hadQuotes: boolean;
+  hadWhitespace: boolean;
+  hadBearerPrefix: boolean;
+  hasInternalWhitespace: boolean;
+}
+
+function normalizeRawSecret(raw: string | undefined): {
+  value: string | null;
+  meta: OpenAiKeyMetadata;
+} {
+  if (!raw || raw.length === 0) {
+    return {
+      value: null,
+      meta: {
+        present: false,
+        isPlaceholder: false,
+        format: 'missing',
+        hadQuotes: false,
+        hadWhitespace: false,
+        hadBearerPrefix: false,
+        hasInternalWhitespace: false,
+      },
+    };
   }
-  return apiKey;
+
+  const hadWhitespace = raw !== raw.trim();
+  let cleaned = raw.trim();
+
+  let hadQuotes = false;
+  if (
+    (cleaned.startsWith('"') && cleaned.endsWith('"') && cleaned.length >= 2) ||
+    (cleaned.startsWith("'") && cleaned.endsWith("'") && cleaned.length >= 2)
+  ) {
+    hadQuotes = true;
+    cleaned = cleaned.slice(1, -1).trim();
+  }
+
+  let hadBearerPrefix = false;
+  if (/^bearer\s+/i.test(cleaned)) {
+    hadBearerPrefix = true;
+    cleaned = cleaned.replace(/^bearer\s+/i, '').trim();
+  }
+
+  if (!cleaned || cleaned === 'MY_OPENAI_API_KEY') {
+    return {
+      value: null,
+      meta: {
+        present: Boolean(cleaned),
+        isPlaceholder: cleaned === 'MY_OPENAI_API_KEY',
+        format: cleaned === 'MY_OPENAI_API_KEY' ? 'placeholder' : 'missing',
+        hadQuotes,
+        hadWhitespace,
+        hadBearerPrefix,
+        hasInternalWhitespace: false,
+      },
+    };
+  }
+
+  const hasInternalWhitespace = /\s/.test(cleaned);
+  let format: OpenAiKeyMetadata['format'] = 'other';
+  if (cleaned.startsWith('sk-proj-')) format = 'sk-proj';
+  else if (cleaned.startsWith('sk-svcacct-')) format = 'sk-svcacct';
+  else if (cleaned.startsWith('sk-admin-')) format = 'sk-admin';
+  else if (cleaned.startsWith('sk-')) format = 'sk';
+
+  return {
+    value: cleaned,
+    meta: {
+      present: true,
+      isPlaceholder: false,
+      format,
+      hadQuotes,
+      hadWhitespace,
+      hadBearerPrefix,
+      hasInternalWhitespace,
+    },
+  };
+}
+
+export function getOpenAiApiKey(): string | null {
+  return normalizeRawSecret(process.env['OPENAI_API_KEY']).value;
+}
+
+export function inspectOpenAiKeyMeta(): OpenAiKeyMetadata {
+  return normalizeRawSecret(process.env['OPENAI_API_KEY']).meta;
+}
+
+export function sanitizeProviderMessage(raw: string): string {
+  return raw
+    .replace(/sk-[A-Za-z0-9_-]{8,}/g, '[REDACTED_KEY]')
+    .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]')
+    .replace(/(Incorrect API key provided:\s*)([^\s.,;]+)/gi, '$1[REDACTED_KEY]')
+    .slice(0, 320);
+}
+
+export function buildOpenAiHeaders(apiKey: string, includeJson = true): Record<string, string> {
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${apiKey}`,
+  };
+  if (includeJson) {
+    headers['Content-Type'] = 'application/json';
+  }
+  const orgId = process.env['OPENAI_ORG_ID']?.trim();
+  const projectId = process.env['OPENAI_PROJECT_ID']?.trim();
+  if (orgId) headers['OpenAI-Organization'] = orgId;
+  if (projectId) headers['OpenAI-Project'] = projectId;
+  return headers;
+}
+
+export interface OpenAiAuthProbeResult {
+  ok: boolean;
+  configured: boolean;
+  modelId: string;
+  modelAccessible: boolean;
+  httpStatus: number | null;
+  errorCode: string | null;
+  errorType: string | null;
+  message: string;
+  latencyMs: number;
+  keyMeta: OpenAiKeyMetadata;
+  envModelOverridesActive: {
+    quick: boolean;
+    think: boolean;
+    research: boolean;
+    image: boolean;
+    realtime: boolean;
+  };
+  resolvedModels: {
+    quick: string;
+    think: string;
+    research: string;
+    image: string;
+    realtime: string;
+  };
+}
+
+export async function probeOpenAiAuth(modelId: string = OPENAI_PRIMARY_MODEL): Promise<OpenAiAuthProbeResult> {
+  const { value: apiKey, meta: keyMeta } = normalizeRawSecret(process.env['OPENAI_API_KEY']);
+  const envModelOverridesActive = {
+    quick: Boolean(process.env['OPENAI_QUICK_MODEL']?.trim()),
+    think: Boolean(process.env['OPENAI_THINK_MODEL']?.trim()),
+    research: Boolean(process.env['OPENAI_RESEARCH_MODEL']?.trim()),
+    image: Boolean(process.env['OPENAI_IMAGE_MODEL']?.trim()),
+    realtime: Boolean(process.env['OPENAI_REALTIME_MODEL']?.trim()),
+  };
+  const resolvedModels = {
+    quick: resolveOpenAiModelForMode('quick'),
+    think: resolveOpenAiModelForMode('think'),
+    research: resolveOpenAiModelForMode('research'),
+    image: resolveOpenAiImageModel(),
+    realtime: resolveOpenAiRealtimeModel(),
+  };
+
+  if (!apiKey) {
+    return {
+      ok: false,
+      configured: false,
+      modelId,
+      modelAccessible: false,
+      httpStatus: null,
+      errorCode: 'MISSING_API_KEY',
+      errorType: null,
+      message: 'OPENAI_API_KEY is not configured in Settings > Secrets.',
+      latencyMs: 0,
+      keyMeta,
+      envModelOverridesActive,
+      resolvedModels,
+    };
+  }
+
+  const startedAt = Date.now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10_000);
+  try {
+    const resp = await fetch(`${OPENAI_MODELS_URL}/${encodeURIComponent(modelId)}`, {
+      method: 'GET',
+      headers: buildOpenAiHeaders(apiKey, false),
+      signal: controller.signal,
+    });
+    const latencyMs = Date.now() - startedAt;
+    if (resp.ok) {
+      return {
+        ok: true,
+        configured: true,
+        modelId,
+        modelAccessible: true,
+        httpStatus: resp.status,
+        errorCode: null,
+        errorType: null,
+        message: `Authenticated with OpenAI and verified access to ${modelId}.`,
+        latencyMs,
+        keyMeta,
+        envModelOverridesActive,
+        resolvedModels,
+      };
+    }
+
+    const errJson = (await resp.json().catch(() => ({}))) as {
+      error?: { message?: unknown; code?: unknown; type?: unknown };
+    };
+    const errorCode =
+      typeof errJson?.error?.code === 'string' ? errJson.error.code : `HTTP_${resp.status}`;
+    const errorType = typeof errJson?.error?.type === 'string' ? errJson.error.type : null;
+    const rawMsg =
+      typeof errJson?.error?.message === 'string'
+        ? errJson.error.message
+        : `OpenAI returned HTTP ${resp.status}.`;
+    return {
+      ok: false,
+      configured: true,
+      modelId,
+      modelAccessible: false,
+      httpStatus: resp.status,
+      errorCode,
+      errorType,
+      message: sanitizeProviderMessage(rawMsg),
+      latencyMs,
+      keyMeta,
+      envModelOverridesActive,
+      resolvedModels,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      configured: true,
+      modelId,
+      modelAccessible: false,
+      httpStatus: null,
+      errorCode: 'NETWORK_ERROR',
+      errorType: null,
+      message: sanitizeProviderMessage(err instanceof Error ? err.message : String(err)),
+      latencyMs: Date.now() - startedAt,
+      keyMeta,
+      envModelOverridesActive,
+      resolvedModels,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function resolveOpenAiModelForMode(
@@ -63,25 +308,46 @@ export function resolveOpenAiModelForMode(
   requestedModel?: string,
   plan?: PlanConfig
 ): string {
+  const validOverride = (val: string | undefined): string | null => {
+    const trimmed = val?.trim();
+    if (!trimmed || /^\d+$/.test(trimmed)) return null;
+    return trimmed;
+  };
+  const baseOverride = validOverride(process.env['OPENAI_MODEL']);
   if (mode === 'quick') {
     return (
-      process.env['OPENAI_QUICK_MODEL']?.trim() ||
-      plan?.quickModel ||
-      (requestedModel === 'gpt-6.2-sol' ? 'gpt-6.2-sol' : 'gpt-6-luna')
+      validOverride(process.env['OPENAI_QUICK_MODEL']) ||
+      baseOverride ||
+      validOverride(plan?.quickModel) ||
+      (requestedModel && isOpenAiModel(requestedModel) ? requestedModel : OPENAI_PRIMARY_MODEL)
     );
   }
   if (mode === 'think') {
-    return process.env['OPENAI_THINK_MODEL']?.trim() || plan?.thinkModel || 'gpt-6.2-sol';
+    return (
+      validOverride(process.env['OPENAI_THINK_MODEL']) ||
+      baseOverride ||
+      validOverride(plan?.thinkModel) ||
+      OPENAI_PRIMARY_MODEL
+    );
   }
-  return process.env['OPENAI_RESEARCH_MODEL']?.trim() || plan?.researchModel || 'gpt-6.2-sol';
+  return (
+    validOverride(process.env['OPENAI_RESEARCH_MODEL']) ||
+    baseOverride ||
+    validOverride(plan?.researchModel) ||
+    OPENAI_PRIMARY_MODEL
+  );
 }
 
 export function resolveOpenAiImageModel(): string {
-  return process.env['OPENAI_IMAGE_MODEL']?.trim() || 'gpt-image-2.5-flare';
+  const envVal = process.env['OPENAI_IMAGE_MODEL']?.trim();
+  if (envVal && !/^\d+$/.test(envVal)) return envVal;
+  return 'gpt-image-2.5-flare';
 }
 
 export function resolveOpenAiRealtimeModel(): string {
-  return process.env['OPENAI_REALTIME_MODEL']?.trim() || 'gpt-realtime';
+  const envVal = process.env['OPENAI_REALTIME_MODEL']?.trim();
+  if (envVal && !/^\d+$/.test(envVal)) return envVal;
+  return 'gpt-realtime';
 }
 
 export function resolveAllowedImageQuality(

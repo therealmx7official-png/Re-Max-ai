@@ -765,7 +765,7 @@ class RemaxViewModel(application: Application) : AndroidViewModel(application) {
                         _uiState.update { it.copy(serverKeyMissing = false) }
                     }
                     is StreamEvent.Error -> {
-                        if (event.error.code == "MISSING_API_KEY") {
+                        if (event.error.code == "MISSING_API_KEY" || event.error.code == "AUTH_ERROR") {
                             _uiState.update { it.copy(serverKeyMissing = true) }
                         }
                         patchAssistant(chatId, assistantMessageId) {

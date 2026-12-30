@@ -174,6 +174,25 @@ export class RemaxDatabase {
         .prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)')
         .run(1, Date.now());
     }
+
+    if (!applied.has(2)) {
+      this.db.exec(`
+        UPDATE plan_configs
+        SET quick_model = 'gpt-4.1'
+        WHERE quick_model IN ('gpt-6-luna', 'gpt-6.2-sol') OR quick_model GLOB '[0-9]*';
+
+        UPDATE plan_configs
+        SET think_model = 'gpt-4.1'
+        WHERE think_model IN ('gpt-6-luna', 'gpt-6.2-sol') OR think_model GLOB '[0-9]*';
+
+        UPDATE plan_configs
+        SET research_model = 'gpt-4.1'
+        WHERE research_model IN ('gpt-6-luna', 'gpt-6.2-sol') OR research_model GLOB '[0-9]*';
+      `);
+      this.db
+        .prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)')
+        .run(2, Date.now());
+    }
   }
 
   private seedDefaultPlans(): void {

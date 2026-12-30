@@ -14,7 +14,7 @@ export const STORAGE_KEYS = {
 } as const;
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
-  model: 'gpt-6-luna',
+  model: 'gpt-4.1',
   mode: 'quick',
   voiceLanguage: 'en',
   responseStyle: 'balanced',
@@ -74,13 +74,15 @@ export function getModeShortLabel(mode?: IntelligenceMode): string {
 }
 
 export function isOpenAiModelId(model?: string): boolean {
-  return model === 'gpt-6-luna' || model === 'gpt-6.2-sol';
+  return model === 'gpt-4.1' || model === 'gpt-6-luna' || model === 'gpt-6.2-sol';
 }
 
 export function getModelLabel(model?: string): string {
   switch (model) {
     case 'gemini-helium':
       return 'Reasoning';
+    case 'gpt-4.1':
+      return 'GPT-4.1';
     case 'gpt-6-luna':
       return 'Fast';
     case 'gpt-6.2-sol':

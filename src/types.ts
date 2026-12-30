@@ -7,6 +7,7 @@ export type IntelligenceMode = 'quick' | 'think' | 'research';
 export type VoiceLanguage = 'en' | 'bn';
 
 export type AllowedModel =
+  | 'gpt-4.1'
   | 'gemini-helium'
   | 'gemini-3.5-flash-lite'
   | 'gpt-6-luna'

@@ -79,35 +79,38 @@ jobs:
           gradle-version: ${{ env.GRADLE_VERSION }}
           cache-read-only: false
 
-      - name: Ensure Gradle wrapper is available
+      - name: Select Gradle command
         id: wrapper_step
         run: |
-          set +e
-          echo "--- Gradle Wrapper Check ---" >> "$ERROR_LOG"
-          (
-            if [ ! -f "./gradlew" ] || [ ! -f "./gradle/wrapper/gradle-wrapper.jar" ]; then
-              echo "Gradle wrapper files are missing; generating wrapper v${GRADLE_VERSION} for CI build."
-              gradle wrapper --gradle-version "${GRADLE_VERSION}" --distribution-type bin
-            fi
+          set -e
+          echo "--- Gradle Command Check ---" >> "$ERROR_LOG"
+          if [ -f "./gradlew" ] && [ -f "./gradle/wrapper/gradle-wrapper.jar" ]; then
             chmod +x ./gradlew
-          ) 2>&1 | tee -a "$ERROR_LOG"
-          WRAP_EXIT=${PIPESTATUS[0]}
-          echo "exit_code=${WRAP_EXIT}" >> "$GITHUB_OUTPUT"
-          exit "$WRAP_EXIT"
+            GRADLE_CMD="./gradlew"
+            echo "Using repository Gradle wrapper (./gradlew)." | tee -a "$ERROR_LOG"
+          else
+            GRADLE_CMD="gradle"
+            echo "Gradle wrapper jar not present; using setup-gradle binary (gradle ${GRADLE_VERSION})." | tee -a "$ERROR_LOG"
+          fi
+          echo "cmd=${GRADLE_CMD}" >> "$GITHUB_OUTPUT"
+          echo "exit_code=0" >> "$GITHUB_OUTPUT"
 
       - name: Record Java, Gradle, Kotlin & Android SDK versions
         id: version_info
+        env:
+          GRADLE_CMD: ${{ steps.wrapper_step.outputs.cmd }}
         run: |
           {
             echo ""
             echo "=== Toolchain Versions ==="
             echo "--- Java ---"
             java -version 2>&1 || true
-            echo "--- Gradle ---"
-            ./gradlew --version 2>&1 || gradle --version 2>&1 || true
+            echo "--- Gradle (${GRADLE_CMD}) ---"
+            ${GRADLE_CMD} --version 2>&1 || true
             echo "--- Project Versions (gradle/libs.versions.toml) ---"
             grep -E '^(agp|kotlin|composeBom|coreKtx|activityCompose|okhttp|serializationJson|coroutines)[[:space:]]*=' gradle/libs.versions.toml 2>/dev/null || true
             echo "--- Android SDK (configured) ---"
+            echo "ANDROID_HOME=${ANDROID_HOME:-unset}, ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-unset}"
             echo "compileSdk=${ANDROID_COMPILE_SDK}, buildTools=${ANDROID_BUILD_TOOLS}"
             echo "--- Android SDK (installed) ---"
             sdkmanager --list_installed 2>/dev/null | head -n 40 || true
@@ -117,7 +120,7 @@ jobs:
           JAVA_VER="$(java -version 2>&1 | head -n 1 | tr -d '\r')"
           KOTLIN_VER="$(grep -E '^kotlin[[:space:]]*=' gradle/libs.versions.toml 2>/dev/null | cut -d'"' -f2 || echo 'unknown')"
           AGP_VER="$(grep -E '^agp[[:space:]]*=' gradle/libs.versions.toml 2>/dev/null | cut -d'"' -f2 || echo 'unknown')"
-          GRADLE_VER="$(./gradlew --version 2>/dev/null | grep -E '^Gradle ' | head -n 1 || echo "Gradle ${GRADLE_VERSION}")"
+          GRADLE_VER="$(${GRADLE_CMD} --version 2>/dev/null | grep -E '^Gradle ' | head -n 1 || echo "Gradle ${GRADLE_VERSION}")"
           {
             echo "java=${JAVA_VER}"
             echo "kotlin=${KOTLIN_VER}"
@@ -127,10 +130,12 @@ jobs:
 
       - name: Build Debug APK
         id: build_debug
+        env:
+          GRADLE_CMD: ${{ steps.wrapper_step.outputs.cmd }}
         run: |
           set +e
           echo "=== Gradle assembleDebug Output ===" >> "$ERROR_LOG"
-          ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee -a "$ERROR_LOG"
+          ${GRADLE_CMD} assembleDebug --no-daemon --stacktrace 2>&1 | tee -a "$ERROR_LOG"
           BUILD_EXIT=${PIPESTATUS[0]}
           echo "" >> "$ERROR_LOG"
           echo "assembleDebug exit code: ${BUILD_EXIT}" >> "$ERROR_LOG"
@@ -173,6 +178,7 @@ jobs:
         id: build_release
         if: steps.check_signing.outputs.configured == 'true'
         env:
+          GRADLE_CMD: ${{ steps.wrapper_step.outputs.cmd }}
           REMAXAI_STORE_FILE: ${{ runner.temp }}/remaxai-release.jks
           REMAXAI_STORE_PASSWORD: ${{ secrets.REMAXAI_STORE_PASSWORD }}
           REMAXAI_KEY_ALIAS: ${{ secrets.REMAXAI_KEY_ALIAS }}
@@ -181,7 +187,7 @@ jobs:
           set +e
           echo "" >> "$ERROR_LOG"
           echo "=== Gradle assembleRelease Output ===" >> "$ERROR_LOG"
-          ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee -a "$ERROR_LOG"
+          ${GRADLE_CMD} assembleRelease --no-daemon --stacktrace 2>&1 | tee -a "$ERROR_LOG"
           REL_EXIT=${PIPESTATUS[0]}
           echo "assembleRelease exit code: ${REL_EXIT}" >> "$ERROR_LOG"
           echo "exit_code=${REL_EXIT}" >> "$GITHUB_OUTPUT"
@@ -224,6 +230,7 @@ jobs:
                   data = data.replace(val, "[REDACTED]")
           data = re.sub(r"AIza[0-9A-Za-z_\-]{20,}", "[REDACTED_API_KEY]", data)
           data = re.sub(r"sk-[0-9A-Za-z_\-]{20,}", "[REDACTED_API_KEY]", data)
+          data = re.sub(r"(Incorrect API key provided:\s*)([^\s.,;]+)", r"\1[REDACTED_KEY]", data)
           data = re.sub(r"gh[pousr]_[0-9A-Za-z]{20,}", "[REDACTED_GH_TOKEN]", data)
           data = re.sub(r"github_pat_[0-9A-Za-z_]{20,}", "[REDACTED_GH_TOKEN]", data)
           open(path, "w", encoding="utf-8").write(data)
